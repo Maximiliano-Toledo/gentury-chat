@@ -1,0 +1,5 @@
+/.sbox/
+/.vscode/
+/.vs/
+*.slnx
+*.scene_c
