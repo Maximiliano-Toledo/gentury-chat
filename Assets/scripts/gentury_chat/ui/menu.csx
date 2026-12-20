@@ -1,211 +1,209 @@
-// gentury-chat: el menú de clic derecho de una fila, hecho con paneles. Es una capa que cubre la pantalla
-// (un clic en ella, fuera de la lista, lo cierra) con la lista de opciones donde está el ratón, sin salirse.
-// Se cierra al elegir, con Escape o con un clic afuera. Con el teclado: flechas o Tab para moverse, Enter
-// o espacio para elegir.
+// Position a context menu inside a full-screen click target. Keep the options inside the screen. Close on
+// selection, Escape or an outside click. Arrows and Tab navigate. Enter and Space activate an option.
 public sealed class GenturyChatMenu : Sandbox.UI.Panel
 {
-	// Medidas de la lista, las mismas que la hoja de estilos: con ellas se ubica antes de dibujarse.
-	private const float Ancho = 280f;
-	private const float AltoOpcion = 32f;
-	private const float Relleno = 5f;
-	private const float AltoSeparador = 9f;
-	private const float Margen = 8f;
+	// Match stylesheet dimensions to position the menu before layout.
+	private const float Width = 280f;
+	private const float OptionHeight = 32f;
+	private const float PanelPadding = 5f;
+	private const float SeparatorHeight = 9f;
+	private const float Margin = 8f;
 
-	public bool Abierto { get; private set; }
-	public int Opciones { get; private set; }
+	public bool IsOpen { get; private set; }
+	public int OptionCount { get; private set; }
 
-	private GenturyChatVentana ventana;
-	private GenturyChatMensaje mensaje;
-	private Sandbox.UI.Panel lista;
-	private readonly List<Sandbox.UI.Panel> paneles = new List<Sandbox.UI.Panel>();
-	private readonly List<string> acciones = new List<string>();
-	private int enfocada = -1;
-	private int separadores;
-	// A quién vuelve el teclado al cerrar: la lista si se abrió con el teclado; si no, la caja.
-	private Sandbox.UI.Panel volver;
-	private readonly GenturyChatHojaTema hojaTema = new GenturyChatHojaTema();
+	private GenturyChatWindow window;
+	private GenturyChatMessage message;
+	private Sandbox.UI.Panel list;
+	private readonly List<Sandbox.UI.Panel> panels = new List<Sandbox.UI.Panel>();
+	private readonly List<string> actions = new List<string>();
+	private int focused = -1;
+	private int separators;
+	// Restore focus to the list for keyboard navigation or the input for mouse interaction.
+	private Sandbox.UI.Panel returnFocus;
+	private readonly GenturyChatThemeSheet themeSheet = new GenturyChatThemeSheet();
 
 	public GenturyChatMenu()
 	{
-		hojaTema.Poner( this, new GenturyChatTema() );
+		themeSheet.ApplyTo( this, new GenturyChatTheme() );
 		AddClass( "genturychat-menu" );
 		AcceptsFocus = true;
 		TabIndex = -1;
-		lista = AddChild<Sandbox.UI.Panel>( "genturychat-menu-lista" );
+		list = AddChild<Sandbox.UI.Panel>( "genturychat-menu-list" );
 	}
 
-	// El de la ventana: lo cambia ella cuando cambia el suyo.
-	public void PonerTema( GenturyChatTema tema )
+	// Share the current theme with the chat window.
+	public void UpdateTheme( GenturyChatTheme theme )
 	{
-		hojaTema.Poner( this, tema );
+		themeSheet.ApplyTo( this, theme );
 	}
 
-	// Donde está el ratón.
-	public void Abrir( GenturyChatVentana ventana, GenturyChatMensaje m, bool esAdmin )
+	// Open at the pointer.
+	public void Open( GenturyChatWindow window, GenturyChatMessage m, bool isAdmin )
 	{
-		AbrirDesde( ventana, m, esAdmin, null, Vector2.Zero, false );
+		OpenAt( window, m, isAdmin, null, Vector2.Zero, false );
 	}
 
-	// Abierto con el teclado, en el punto que se pasa (en píxeles de pantalla) y con la primera opción marcada; al
-	// cerrar, el teclado vuelve a `volver`.
-	public void AbrirDesde( GenturyChatVentana ventana, GenturyChatMensaje m, bool esAdmin, Sandbox.UI.Panel volver, Vector2 punto, bool conTeclado )
+	// For keyboard access, use the supplied screen position, highlight the first option and restore focus to
+	// returnFocus when closed.
+	public void OpenAt( GenturyChatWindow window, GenturyChatMessage m, bool isAdmin, Sandbox.UI.Panel returnFocus, Vector2 point, bool keyboard )
 	{
-		if ( ventana == null || m == null ) return;
-		this.ventana = ventana;
-		this.volver = volver;
-		mensaje = m;
-		Armar( ventana.Idioma(), m, esAdmin );
-		Ubicar( conTeclado ? punto : ( Parent != null ? Parent.MousePosition : punto ) );
-		Abierto = true;
+		if ( window == null || m == null ) return;
+		this.window = window;
+		this.returnFocus = returnFocus;
+		message = m;
+		Build( window.Language(), m, isAdmin );
+		PositionPanel( keyboard ? point : ( Parent != null ? Parent.MousePosition : point ) );
+		IsOpen = true;
 		SetClass( "genturychat-visible", true );
-		if ( conTeclado ) Mover( 1 );
+		if ( keyboard ) MoveSelection( 1 );
 		Focus();
 	}
 
-	public void Cerrar()
+	public void Close()
 	{
-		if ( !Abierto ) return;
-		Abierto = false;
+		if ( !IsOpen ) return;
+		IsOpen = false;
 		SetClass( "genturychat-visible", false );
 		Blur();
-		if ( ventana == null || !ventana.Abierta ) return;
-		if ( volver != null && volver.IsValid() && volver.IsVisible ) volver.Focus();
-		else ventana.Caja.Focus();
+		if ( window == null || !window.IsOpen ) return;
+		if ( returnFocus != null && returnFocus.IsValid() && returnFocus.IsVisible ) returnFocus.Focus();
+		else window.InputBox.Focus();
 	}
 
-	// Las opciones, en este orden. «Quitar la imagen» solo para un admin, con una imagen pública que no esté ya
-	// quitada, esté o no a la vista: para quitar una imagen dudosa no hace falta abrirla.
-	private void Armar( string idioma, GenturyChatMensaje m, bool esAdmin )
+	// Admins can remove a public image without opening it. Omit that action for images already removed.
+	private void Build( string language, GenturyChatMessage m, bool isAdmin )
 	{
-		lista.DeleteChildren( true );
-		paneles.Clear();
-		acciones.Clear();
-		enfocada = -1;
-		separadores = 0;
-		bool jugador = m.Tipo == 0;
-		Opcion( "copiar", "content_copy", GenturyChatTextos.T( idioma, "menu_copiar" ), false, false );
-		Opcion( "hora", "schedule", GenturyChatTextos.T( idioma, "menu_copiar_hora" ), false, false );
-		if ( jugador && m.Nombre.Length > 0 ) Opcion( "nombre", "person", GenturyChatTextos.T( idioma, "menu_copiar_nombre" ), false, false );
-		if ( jugador && m.SteamId.Length > 0 ) Opcion( "steamid", "badge", GenturyChatTextos.T( idioma, "menu_copiar_steamid" ), false, false );
-		if ( GenturyChatEnlaces.Primero( m.Texto ).Length > 0 ) Opcion( "enlace", "link", GenturyChatTextos.T( idioma, "menu_copiar_enlace" ), false, false );
-		if ( OfreceOcultar( m ) ) Opcion( m.ImagenOculta ? "mostrar" : "ocultar", m.ImagenOculta ? "image" : "visibility_off", GenturyChatTextos.T( idioma, m.ImagenOculta ? "menu_mostrar_imagen" : "menu_ocultar_imagen" ), false, false );
-		Opcion( "seleccionar", "checklist", GenturyChatTextos.T( idioma, "menu_seleccionar" ), true, false );
-		if ( esAdmin && m.ImagenNumero > 0 && m.ImagenEstado != 4 ) Opcion( "quitar", "hide_image", GenturyChatTextos.T( idioma, "menu_quitar_imagen" ), true, true );
-		Opciones = paneles.Count;
+		list.DeleteChildren( true );
+		panels.Clear();
+		actions.Clear();
+		focused = -1;
+		separators = 0;
+		bool player = m.Type == 0;
+		AddOption( "copy", "content_copy", GenturyChatStrings.Translate( language, "menu_copy" ), false, false );
+		AddOption( "time", "schedule", GenturyChatStrings.Translate( language, "menu_copy_with_time" ), false, false );
+		if ( player && m.Name.Length > 0 ) AddOption( "name", "person", GenturyChatStrings.Translate( language, "menu_copy_name" ), false, false );
+		if ( player && m.SteamId.Length > 0 ) AddOption( "steamid", "badge", GenturyChatStrings.Translate( language, "menu_copy_steamid" ), false, false );
+		if ( GenturyChatLinks.First( m.Text ).Length > 0 ) AddOption( "link", "link", GenturyChatStrings.Translate( language, "menu_copy_link" ), false, false );
+		if ( CanHideImage( m ) ) AddOption( m.ImageHidden ? "show" : "hide", m.ImageHidden ? "image" : "visibility_off", GenturyChatStrings.Translate( language, m.ImageHidden ? "menu_show_image" : "menu_hide_image" ), false, false );
+		AddOption( "select", "checklist", GenturyChatStrings.Translate( language, "menu_select_multiple" ), true, false );
+		if ( isAdmin && m.ImageId > 0 && m.ImageState != 4 ) AddOption( "remove", "hide_image", GenturyChatStrings.Translate( language, "menu_remove_image" ), true, true );
+		OptionCount = panels.Count;
 	}
 
-	// Con una imagen que se ve, se carga o se ocultó. Con todas apagadas, con error o todavía con «Ver», no hay qué.
-	private bool OfreceOcultar( GenturyChatMensaje m )
+	// Offer visibility controls for loading, visible or hidden images. Skip disabled, failed and unopened manual
+	// previews.
+	private bool CanHideImage( GenturyChatMessage m )
 	{
-		GenturyChatSistema sistema = ventana.Sistema;
-		if ( sistema == null || !sistema.Preferencias.Imagenes || string.IsNullOrEmpty( m.Imagen ) || m.ImagenEstado > 2 ) return false;
-		return m.ImagenOculta || m.ImagenEstado > 0 || m.ImagenPedida || m.Automatica( sistema.Preferencias );
+		GenturyChatSystem chatSystem = window.ChatSystem;
+		if ( chatSystem == null || !chatSystem.Preferences.ShowImages || string.IsNullOrEmpty( m.ImageUrl ) || m.ImageState > 2 ) return false;
+		return m.ImageHidden || m.ImageState > 0 || m.ImageRequested || m.ShouldAutoLoad( chatSystem.Preferences );
 	}
 
-	private void Opcion( string accion, string icono, string texto, bool separador, bool peligro )
+	private void AddOption( string action, string icon, string text, bool separator, bool danger )
 	{
-		if ( separador )
+		if ( separator )
 		{
-			lista.AddChild<Sandbox.UI.Panel>( "genturychat-menu-separador" );
-			separadores++;
+			list.AddChild<Sandbox.UI.Panel>( "genturychat-menu-separator" );
+			separators++;
 		}
-		Sandbox.UI.Panel opcion = lista.AddChild<Sandbox.UI.Panel>( peligro ? "genturychat-menu-opcion genturychat-peligro" : "genturychat-menu-opcion" );
-		Sandbox.UI.IconPanel dibujo = opcion.AddChild<Sandbox.UI.IconPanel>( "genturychat-menu-icono" );
-		dibujo.Text = icono;
-		Sandbox.UI.Label etiqueta = opcion.AddChild<Sandbox.UI.Label>( "genturychat-menu-texto" );
-		etiqueta.Text = texto;
-		int indice = paneles.Count;
-		opcion.AddEventListener( "onclick", () => Elegir( indice ) );
-		paneles.Add( opcion );
-		acciones.Add( accion );
+		Sandbox.UI.Panel option = list.AddChild<Sandbox.UI.Panel>( danger ? "genturychat-menu-option genturychat-danger" : "genturychat-menu-option" );
+		Sandbox.UI.IconPanel drawing = option.AddChild<Sandbox.UI.IconPanel>( "genturychat-menu-icon" );
+		drawing.Text = icon;
+		Sandbox.UI.Label label = option.AddChild<Sandbox.UI.Label>( "genturychat-menu-text" );
+		label.Text = text;
+		int index = panels.Count;
+		option.AddEventListener( "onclick", () => Choose( index ) );
+		panels.Add( option );
+		actions.Add( action );
 	}
 
-	// En el punto (píxeles de pantalla); si no entra a la derecha o abajo, se abre hacia el otro lado. Hacia arriba o
-	// a la izquierda se ancla por abajo o por la derecha: el borde queda en el punto aunque la letra cambie el alto.
-	private void Ubicar( Vector2 punto )
+	// Flip the menu when there is insufficient space below or to the right. Anchor it to the chosen edge so font
+	// changes preserve its position.
+	private void PositionPanel( Vector2 point )
 	{
-		Sandbox.UI.Panel pantalla = Parent;
-		if ( pantalla == null ) return;
-		// La escala de la ventana, que ya se dispuso: la del menú recién creado todavía no está calculada.
-		float escala = ventana.ScaleFromScreen;
-		float anchoPantalla = pantalla.Box.Rect.Width * escala;
-		float altoPantalla = pantalla.Box.Rect.Height * escala;
-		Vector2 p = punto * escala;
-		float alto = 2f * Relleno + AltoOpcion * Opciones + AltoSeparador * separadores;
-		// Una pantalla que todavía no se dispuso mide cero: no hay contra qué acomodar.
-		bool izquierda = anchoPantalla > 0f && p.x + Ancho > anchoPantalla - Margen && p.x - Ancho >= Margen;
-		bool arriba = altoPantalla > 0f && p.y + alto > altoPantalla - Margen && p.y - alto >= Margen;
+		Sandbox.UI.Panel screenSize = Parent;
+		if ( screenSize == null ) return;
+		// Use the window scale until the new menu has been laid out.
+		float scale = window.ScaleFromScreen;
+		float screenWidth = screenSize.Box.Rect.Width * scale;
+		float screenHeight = screenSize.Box.Rect.Height * scale;
+		Vector2 p = point * scale;
+		float height = 2f * PanelPadding + OptionHeight * OptionCount + SeparatorHeight * separators;
+		// Wait for a nonzero screen size before positioning.
+		bool left = screenWidth > 0f && p.x + Width > screenWidth - Margin && p.x - Width >= Margin;
+		bool top = screenHeight > 0f && p.y + height > screenHeight - Margin && p.y - height >= Margin;
 		float x = p.x;
 		float y = p.y;
-		// Entera en la pantalla aunque no entre de ninguno de los dos lados.
-		if ( anchoPantalla > 0f ) x = MathF.Min( x, anchoPantalla - Margen - Ancho );
-		if ( altoPantalla > 0f ) y = MathF.Min( y, altoPantalla - Margen - alto );
-		if ( x < Margen ) x = Margen;
-		if ( y < Margen ) y = Margen;
-		lista.Style.Left = izquierda ? null : Sandbox.UI.Length.Pixels( x );
-		lista.Style.Right = izquierda ? Sandbox.UI.Length.Pixels( anchoPantalla - p.x ) : null;
-		lista.Style.Top = arriba ? null : Sandbox.UI.Length.Pixels( y );
-		lista.Style.Bottom = arriba ? Sandbox.UI.Length.Pixels( altoPantalla - p.y ) : null;
+		// Keep the menu on screen even if it cannot fit on either side of the pointer.
+		if ( screenWidth > 0f ) x = MathF.Min( x, screenWidth - Margin - Width );
+		if ( screenHeight > 0f ) y = MathF.Min( y, screenHeight - Margin - height );
+		if ( x < Margin ) x = Margin;
+		if ( y < Margin ) y = Margin;
+		list.Style.Left = left ? null : Sandbox.UI.Length.Pixels( x );
+		list.Style.Right = left ? Sandbox.UI.Length.Pixels( screenWidth - p.x ) : null;
+		list.Style.Top = top ? null : Sandbox.UI.Length.Pixels( y );
+		list.Style.Bottom = top ? Sandbox.UI.Length.Pixels( screenHeight - p.y ) : null;
 	}
 
-	public void Mover( int paso )
+	public void MoveSelection( int step )
 	{
-		if ( Opciones == 0 ) return;
-		if ( enfocada < 0 ) MarcarOpcion( paso > 0 ? 0 : Opciones - 1 );
-		else MarcarOpcion( ( enfocada + paso + Opciones ) % Opciones );
+		if ( OptionCount == 0 ) return;
+		if ( focused < 0 ) HighlightOption( step > 0 ? 0 : OptionCount - 1 );
+		else HighlightOption( ( focused + step + OptionCount ) % OptionCount );
 	}
 
-	private void MarcarOpcion( int indice )
+	private void HighlightOption( int index )
 	{
-		if ( indice < 0 || indice >= Opciones ) return;
-		enfocada = indice;
-		for ( int i = 0; i < paneles.Count; i++ ) paneles[i].SetClass( "genturychat-enfocada", i == enfocada );
+		if ( index < 0 || index >= OptionCount ) return;
+		focused = index;
+		for ( int i = 0; i < panels.Count; i++ ) panels[i].SetClass( "genturychat-focused", i == focused );
 	}
 
-	// Cierra primero y después hace lo elegido: copiar sin puente toma el foco y no hay que quitárselo.
-	public void Elegir( int indice )
+	// Close first so the keyboard copy fallback can take focus.
+	public void Choose( int index )
 	{
 		try
 		{
-			if ( !Abierto || indice < 0 || indice >= acciones.Count ) return;
-			string accion = acciones[indice];
-			GenturyChatMensaje m = mensaje;
-			Cerrar();
-			Hacer( accion, m );
+			if ( !IsOpen || index < 0 || index >= actions.Count ) return;
+			string action = actions[index];
+			GenturyChatMessage m = message;
+			Close();
+			RunAction( action, m );
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( "gentury-chat: una opción del menú: " + e.Message );
+			Log.Warning( "[gentury-chat] Menu action failed. " + e.Message );
 		}
 	}
 
-	private void Hacer( string accion, GenturyChatMensaje m )
+	private void RunAction( string action, GenturyChatMessage m )
 	{
-		if ( ventana == null || m == null ) return;
-		switch ( accion )
+		if ( window == null || m == null ) return;
+		switch ( action )
 		{
-			case "copiar": ventana.Copiar( m.Texto ); break;
-			case "hora": ventana.Copiar( GenturyChatHistorial.Linea( m, true ) ); break;
-			case "nombre": ventana.Copiar( m.Nombre ); break;
-			case "steamid": ventana.Copiar( m.SteamId ); break;
-			case "enlace": ventana.Copiar( m.Imagen.Length > 0 ? m.Imagen : GenturyChatEnlaces.Primero( m.Texto ) ); break;
-			case "ocultar": ventana.OcultarImagen( m ); break;
-			case "mostrar": ventana.MostrarImagen( m ); break;
-			case "seleccionar": ventana.EmpezarSeleccion( m.Numero ); break;
-			case "quitar": ventana.QuitarImagen( m ); break;
+			case "copy": window.CopyToClipboard( m.Text ); break;
+			case "time": window.CopyToClipboard( GenturyChatHistory.Line( m, true ) ); break;
+			case "name": window.CopyToClipboard( m.Name ); break;
+			case "steamid": window.CopyToClipboard( m.SteamId ); break;
+			case "link": window.CopyToClipboard( m.ImageUrl.Length > 0 ? m.ImageUrl : GenturyChatLinks.First( m.Text ) ); break;
+			case "hide": window.HideImage( m ); break;
+			case "show": window.ShowImage( m ); break;
+			case "select": window.StartSelection( m.Number ); break;
+			case "remove": window.RemoveImage( m ); break;
 		}
 	}
 
-	// Un clic en la capa, fuera de la lista, cierra sin elegir.
+	// Dismiss the menu on an outside click without choosing an option.
 	protected override void OnClick( Sandbox.UI.MousePanelEvent e )
 	{
 		try
 		{
-			if ( e.Target == this ) Cerrar();
+			if ( e.Target == this ) Close();
 		}
 		catch ( Exception error )
 		{
-			Log.Warning( "gentury-chat: clic fuera del menú: " + error.Message );
+			Log.Warning( "[gentury-chat] Click outside the menu failed. " + error.Message );
 		}
 	}
 
@@ -213,20 +211,19 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 	{
 		try
 		{
-			if ( e.Target == this ) Cerrar();
+			if ( e.Target == this ) Close();
 		}
 		catch ( Exception error )
 		{
-			Log.Warning( "gentury-chat: clic derecho fuera del menú: " + error.Message );
+			Log.Warning( "[gentury-chat] Right-click outside the menu failed. " + error.Message );
 		}
 	}
 
-	// Escape pasa por la ventana, que atiende una sola vez cada pulsación: cierra el menú y le da el teclado a la
-	// caja, y si la misma pulsación llega otra vez a la caja no cierra el chat.
+	// Let the window handle each Escape press once so closing the menu cannot also close chat.
 	private void Escape()
 	{
-		if ( ventana != null ) ventana.AtenderEscape();
-		else Cerrar();
+		if ( window != null ) window.HandleEscape();
+		else Close();
 	}
 
 	protected override void OnEscape( Sandbox.UI.PanelEvent e )
@@ -238,14 +235,14 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 		}
 		catch ( Exception error )
 		{
-			Log.Warning( "gentury-chat: Escape en el menú: " + error.Message );
+			Log.Warning( "[gentury-chat] Escape failed in the menu. " + error.Message );
 		}
 	}
 
-	// Elegir, solo con la pulsación: el Enter sostenido que lo abrió no elige.
+	// Ignore repeats of the Enter press that opened the menu.
 	public override void OnButtonEvent( Sandbox.UI.ButtonEvent e )
 	{
-		if ( !e.Pressed || !GenturyChatBoton.EsTocar( e.Button ) )
+		if ( !e.Pressed || !GenturyChatButton.IsActivationKey( e.Button ) )
 		{
 			base.OnButtonEvent( e );
 			return;
@@ -253,20 +250,20 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 		e.StopPropagation = true;
 		try
 		{
-			Elegir( enfocada );
+			Choose( focused );
 		}
 		catch ( Exception error )
 		{
-			Log.Warning( "gentury-chat: una tecla del menú: " + error.Message );
+			Log.Warning( "[gentury-chat] Menu key handling failed. " + error.Message );
 		}
 	}
 
-	// Moverse, con repetición. Tab no sale del menú: se mueve como las flechas.
+	// Allow repeated navigation. Tab cycles through menu options like the arrows.
 	public override void OnButtonTyped( Sandbox.UI.ButtonEvent e )
 	{
-		string boton = e.Button;
-		bool mueve = boton == "down" || boton == "up" || boton == "tab" || boton == "home" || boton == "end";
-		if ( !mueve && !GenturyChatBoton.EsTocar( boton ) && boton != "escape" )
+		string button = e.Button;
+		bool moves = button == "down" || button == "up" || button == "tab" || button == "home" || button == "end";
+		if ( !moves && !GenturyChatButton.IsActivationKey( button ) && button != "escape" )
 		{
 			base.OnButtonTyped( e );
 			return;
@@ -274,15 +271,15 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 		e.StopPropagation = true;
 		try
 		{
-			if ( boton == "down" || ( boton == "tab" && !e.HasShift ) ) Mover( 1 );
-			else if ( boton == "up" || boton == "tab" ) Mover( -1 );
-			else if ( boton == "home" ) MarcarOpcion( 0 );
-			else if ( boton == "end" ) MarcarOpcion( Opciones - 1 );
-			else if ( boton == "escape" ) Escape();
+			if ( button == "down" || ( button == "tab" && !e.HasShift ) ) MoveSelection( 1 );
+			else if ( button == "up" || button == "tab" ) MoveSelection( -1 );
+			else if ( button == "home" ) HighlightOption( 0 );
+			else if ( button == "end" ) HighlightOption( OptionCount - 1 );
+			else if ( button == "escape" ) Escape();
 		}
 		catch ( Exception error )
 		{
-			Log.Warning( "gentury-chat: una tecla del menú: " + error.Message );
+			Log.Warning( "[gentury-chat] Menu key handling failed. " + error.Message );
 		}
 	}
 }

@@ -1,21 +1,21 @@
-// gentury-chat: el componente de pantalla. Solo cuelga la ventana y la enlaza al sistema de la escena.
-// Lo crea GenturyChatSistema en el cliente; una recarga de scripts cambia el sistema, así que se vuelve a enlazar.
+// Attach the chat window to the local HUD and bind it to the scene system. Rebind after a script reload
+// replaces the system.
 public sealed class GenturyChatHud : PanelComponent
 {
-	public GenturyChatVentana Ventana { get; private set; }
+	public GenturyChatWindow Window { get; private set; }
 
 	protected override void OnTreeFirstBuilt()
 	{
 		try
 		{
-			Panel.StyleSheet.Parse( GenturyChatEstilos.Hud );
+			Panel.StyleSheet.Parse( GenturyChatStyles.Hud );
 			Panel.AddClass( "genturychat-hud" );
-			Ventana = Panel.AddChild<GenturyChatVentana>();
-			Ventana.Enlazar( Scene.GetSystem<GenturyChatSistema>() );
+			Window = Panel.AddChild<GenturyChatWindow>();
+			Window.Bind( Scene.GetSystem<GenturyChatSystem>() );
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( "gentury-chat: no se pudo armar la ventana (" + e.Message + "). Queda el chat original." );
+			Log.Warning( "[gentury-chat] Could not build the chat window (" + e.Message + "). Keeping the default chat." );
 		}
 	}
 

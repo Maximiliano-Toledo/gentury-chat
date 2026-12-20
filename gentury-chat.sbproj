@@ -6,7 +6,7 @@
   "Ident": "gentury_chat",
   "Schema": 1,
   "IncludeSourceFiles": false,
-  "Resources": null,
+  "Resources": "gentury_chat/klipy.txt",
   "PublishUsedAssetsOnly": false,
   "PackageReferences": [],
   "EditorReferences": null,

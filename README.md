@@ -50,4 +50,6 @@ Run the core checks with `dotnet run --project tests/ChatChecks.csproj` using th
 
 To check script compatibility, copy `tests/EngineChecks.csx` into `Assets/scripts/` in a local test copy and open it in the s&box editor. Look for `gentury-chat engine checks passed` in the console. These checks run without network requests and catch calls that work in .NET but are unavailable in the game's script environment.
 
-You'll find the scripts under `Assets/scripts/gentury_chat/`. If you add text to the interface, update both `core/textos_en.csx` and `core/textos_es.csx`.
+You'll find the scripts under `Assets/scripts/gentury_chat/`. Use English for identifiers, comments and translation keys. If you add text to the interface, update both `core/strings_en.csx` and `core/strings_es.csx`.
+
+The preferences file and its serialized keys keep their original Spanish names so players can reuse settings saved by earlier versions.
