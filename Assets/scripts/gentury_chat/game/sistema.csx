@@ -1,8 +1,5 @@
-// gentury-chat: el sistema de escena. Escucha el chat del motor, decide en el anfitrión qué imágenes se
-// conceden y guarda los ajustes. Todo sale por Chat.Say, el mismo camino que el chat original.
-// Regla de oro: si algo falla en el camino del chat, queda Roto y el chat original sigue como siempre.
-
-// Una imagen que alguien pegó, a decidir en el cuadro siguiente (cuando los demás addons ya miraron el mensaje).
+// Los mensajes viajan por Chat.Say. Cada cliente reconoce y muestra sus propias imágenes.
+// Solo se asigna un identificador de moderación a mensajes públicos, después de los demás addons.
 public sealed class GenturyChatPendiente
 {
 	public ChatMessageEvent Evento;
@@ -10,32 +7,28 @@ public sealed class GenturyChatPendiente
 	public string Url;
 }
 
-// Una imagen concedida cuyo mensaje todavía no llegó a esta máquina. Se aplica si llega antes de «Hasta».
-public sealed class GenturyChatConcesion
+// Un número de moderación que llegó antes que su mensaje.
+public sealed class GenturyChatIdentificacion
 {
 	public string SteamId;
 	public string Url;
 	public int Numero;
 	public float Hasta;
+	public bool Quitada;
 }
 
 public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 {
-	public const string ArchivoAjustes = "ajustes.txt";
 	public const string ArchivoPreferencias = "preferencias.txt";
-	// Un pedido de ajustes por segundo y una imagen cada diez, por conexión.
-	public const float EsperaAjustes = 1f;
-	public const float EsperaImagen = 10f;
 	private const int MaxPendientes = 64;
-	// Una concesión que llega antes que su mensaje espera hasta 5 segundos; nunca más de 32 a la vez.
-	public const float EsperaConcesion = 5f;
-	private const int MaxConcesiones = 32;
+	// Una identificación que llega antes que su mensaje espera hasta 5 segundos; nunca más de 32 a la vez.
+	public const float EsperaIdentificacion = 5f;
+	private const int MaxIdentificaciones = 32;
 
 	// Verdadero desde la primera excepción en el camino del chat: el addon deja de suprimir y de tomar la tecla.
 	public bool Roto { get; private set; }
 	// Cuántos cuadros del juego pasaron: dos llegadas de una misma tecla en el mismo cuadro son una pulsación.
 	public int Cuadro { get; private set; }
-	public GenturyChatAjustes Ajustes { get; private set; }
 	public GenturyChatHistorial Historial { get; private set; }
 	public GenturyChatPreferencias Preferencias { get; private set; }
 	// La ventana enlazada (la del HUD, o una suelta). Nula mientras no hay.
@@ -50,31 +43,24 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 	private string labDicho;
 
 	private GenturyChatRed red;
-	private bool cargado;
 	private bool preferenciasLeidas;
 	private bool avisoSinGuardar;
-	private string ajustesVistos;
 	private string idioma;
 	private string idiomaDe;
 	private float proximoHud;
 	private float proximaBusqueda;
 	private int ultimaImagen;
 	private readonly List<GenturyChatPendiente> pendientes = new List<GenturyChatPendiente>();
-	private readonly Dictionary<Guid, float> pedidos = new Dictionary<Guid, float>();
-	private readonly Dictionary<Guid, float> imagenes = new Dictionary<Guid, float>();
-	private readonly List<GenturyChatConcesion> concesiones = new List<GenturyChatConcesion>();
+	private readonly List<GenturyChatIdentificacion> identificaciones = new List<GenturyChatIdentificacion>();
 	// Quien juega solo: el oyente que va último, el mensaje que tiene que suprimir y el que ya suprimió.
 	private GenturyChatUltimo ultimo;
 	private ChatMessageEvent porSuprimir;
 	private ChatMessageEvent suprimido;
-	// Los mensajes con el enlace escondido, a la espera de la respuesta del anfitrión.
-	private readonly List<GenturyChatMensaje> esperando = new List<GenturyChatMensaje>();
 
 	public GenturyChatSistema( Scene scene ) : base( scene )
 	{
-		Ajustes = new GenturyChatAjustes();
-		Historial = new GenturyChatHistorial( Ajustes.Historial );
 		Preferencias = new GenturyChatPreferencias();
+		Historial = new GenturyChatHistorial( Preferencias.Historial );
 		Action cuadro = AlCuadro;
 		Listen( GameObjectSystem.Stage.StartUpdate, 0, cuadro, "GenturyChatSistema.AlCuadro" );
 	}
@@ -251,7 +237,7 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 	}
 
 	// El chat original ya no lo mostró: la marca vuelve a como la dejaron los demás, que la miran después (el registro
-	// de SUPERUSER, y la imagen acá).
+	// de SUPERUSER, y la moderación acá).
 	private void Devolver()
 	{
 		if ( suprimido != null ) Marcar( suprimido, false );
@@ -268,19 +254,21 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 
 	private void CuadroDelAnfitrion()
 	{
-		if ( !cargado )
-		{
-			cargado = true;
-			Ajustes = GenturyChatAjustes.Leer( GenturyChatArchivos.Leer( ArchivoAjustes ) );
-			Historial.CambiarTope( Ajustes.Historial );
-		}
-		AsegurarRed();
 		if ( !EsDedicado() && ( ultimo == null || !ultimo.IsValid() ) ) AsegurarUltimo();
-		while ( pendientes.Count > 0 )
+		if ( pendientes.Count == 0 && red != null && red.IsValid() ) return;
+		// Si falla la red de moderación, el chat y las vistas previas siguen disponibles.
+		try
 		{
-			GenturyChatPendiente p = pendientes[0];
-			pendientes.RemoveAt( 0 );
-			Decidir( p );
+			AsegurarRed();
+			foreach ( GenturyChatPendiente p in pendientes ) Numerar( p );
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( "gentury-chat: numerar imágenes: " + e.Message );
+		}
+		finally
+		{
+			pendientes.Clear();
 		}
 	}
 
@@ -299,19 +287,13 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 			red = objeto.AddComponent<GenturyChatRed>();
 			objeto.NetworkSpawn( true, null );
 		}
-		red.Ajustes = Ajustes.Escribir();
-	}
-
-	private bool HayRed()
-	{
-		return red != null && red.IsValid();
 	}
 
 	private void AnotarImagen( ChatMessageEvent e )
 	{
 		if ( e.Sender == null || string.IsNullOrEmpty( e.Message ) ) return;
-		string url = GenturyChatEnlaces.Primero( e.Message );
-		if ( url.Length == 0 || !GenturyChatImagenes.PareceImagen( url ) ) return;
+		string url = GenturyChatImagenes.Primera( e.Message );
+		if ( url.Length == 0 ) return;
 		if ( pendientes.Count >= MaxPendientes ) return;
 		GenturyChatPendiente p = new GenturyChatPendiente();
 		p.Evento = e;
@@ -320,105 +302,11 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 		pendientes.Add( p );
 	}
 
-	private void Decidir( GenturyChatPendiente p )
+	private void Numerar( GenturyChatPendiente p )
 	{
-		// Si otro addon lo suprimió (un silenciado) o lo mostró solo a algunos, la imagen no se concede.
-		Connection quien = p.Quien;
-		if ( quien == null ) return;
-		if ( p.Evento.Suppress ) return;
-		if ( p.Evento.RecipientFilter != null )
-		{
-			Negar( p );
-			return;
-		}
-		bool admin = GenturyChatPuentes.EsAdmin( quien );
-		string rangos = admin ? "" : GenturyChatPuentes.Rangos( quien );
-		if ( !GenturyChatReglas.PuedeImagen( Ajustes.Imagenes, admin, rangos, Ajustes.ImagenesRangos ) )
-		{
-			Rechazar( quien, "permiso", p.Url );
-			Negar( p );
-			return;
-		}
-		string motivo = GenturyChatImagenes.Motivo( p.Url, Ajustes.Sitios );
-		if ( motivo.Length > 0 )
-		{
-			Rechazar( quien, motivo, p.Url );
-			return;
-		}
-		float ahora = RealTime.Now;
-		float ultima;
-		if ( imagenes.TryGetValue( quien.Id, out ultima ) && GenturyChatReglas.MuyPronto( ahora, ultima, EsperaImagen ) )
-		{
-			Rechazar( quien, "espera", p.Url );
-			Negar( p );
-			return;
-		}
-		if ( imagenes.Count > 256 ) imagenes.Clear();
-		imagenes[quien.Id] = ahora;
-		ultimaImagen++;
-		string steamId = "" + quien.SteamId;
-		labEnvio = "concesion|" + steamId + "|" + p.Url + "|" + ultimaImagen;
-		if ( HayRed() ) red.Concesion( steamId, p.Url, ultimaImagen );
-	}
-
-	// Les avisa a los que recibieron el mensaje que no habrá imagen, para que muestren el enlace ya. Solo hace falta
-	// cuando lo tienen escondido. Si el mensaje fue para algunos, el aviso (que lleva la dirección) va solo a esos.
-	private void Negar( GenturyChatPendiente p )
-	{
-		if ( !HayRed() || GenturyChatReglas.EsperaImagen( p.Url, Ajustes, true ).Length == 0 ) return;
-		string steamId = "" + p.Quien.SteamId;
-		if ( p.Evento.RecipientFilter == null )
-		{
-			red.SinImagen( steamId, p.Url );
-			return;
-		}
-		foreach ( Connection c in Connection.All )
-		{
-			if ( !p.Evento.RecipientFilter( c ) ) continue;
-			if ( Connection.Local != null && c.Id == Connection.Local.Id )
-			{
-				AlNegar( steamId, p.Url );
-				continue;
-			}
-			using ( Rpc.FilterInclude( c ) )
-			{
-				red.SinImagen( steamId, p.Url );
-			}
-		}
-	}
-
-	// El rechazo se le avisa solo a quien mandó.
-	private void Rechazar( Connection quien, string motivo, string url )
-	{
-		labEnvio = "rechazo|" + motivo + "|" + url;
-		if ( Connection.Local != null && quien.Id == Connection.Local.Id )
-		{
-			AlRechazar( motivo, url );
-			return;
-		}
-		if ( !HayRed() ) return;
-		using ( Rpc.FilterInclude( quien ) )
-		{
-			red.Rechazo( motivo, url );
-		}
-	}
-
-	// El trabajo de GenturyChatRed.PedirAjustes: permiso primero, tope de largo, límite de frecuencia y valores acotados.
-	public void AplicarAjustes( Connection quien, string valores )
-	{
-		if ( !EsAnfitrion() || quien == null || !GenturyChatPuentes.EsAdmin( quien ) ) return;
-		if ( valores == null || valores.Length > 2000 ) return;
-		float ahora = RealTime.Now;
-		float ultimo;
-		if ( pedidos.TryGetValue( quien.Id, out ultimo ) && GenturyChatReglas.MuyPronto( ahora, ultimo, EsperaAjustes ) ) return;
-		if ( pedidos.Count > 256 ) pedidos.Clear();
-		pedidos[quien.Id] = ahora;
-		Ajustes = GenturyChatAjustes.Leer( valores );
-		Historial.CambiarTope( Ajustes.Historial );
-		GenturyChatArchivos.Guardar( ArchivoAjustes, Ajustes.Escribir() );
-		if ( HayRed() ) red.Ajustes = Ajustes.Escribir();
-		// El anfitrión no sigue la cadena (ver SeguirAjustes): su ventana se rehace acá, como la de los demás.
-		if ( VentanaViva() ) Ventana.Rehacer();
+		if ( p.Quien == null || p.Evento.Suppress || p.Evento.RecipientFilter != null ) return;
+		if ( red == null || !red.IsValid() ) return;
+		red.Identificar( "" + p.Quien.SteamId, p.Url, ++ultimaImagen );
 	}
 
 	// El trabajo de GenturyChatRed.PedirQuitar: un admin saca una imagen a todos.
@@ -427,7 +315,7 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 		if ( !EsAnfitrion() || quien == null || !GenturyChatPuentes.EsAdmin( quien ) ) return;
 		if ( imagenNumero < 1 || imagenNumero > ultimaImagen ) return;
 		labEnvio = "quitar|" + imagenNumero;
-		if ( HayRed() ) red.Quitar( imagenNumero );
+		if ( red != null && red.IsValid() ) red.Quitar( imagenNumero );
 	}
 
 	// ---- Cliente ----
@@ -438,32 +326,13 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 		{
 			preferenciasLeidas = true;
 			Preferencias = GenturyChatPreferencias.Leer( GenturyChatArchivos.Leer( ArchivoPreferencias ) );
+			Historial.CambiarTope( Preferencias.Historial );
 			if ( VentanaViva() ) Ventana.Rehacer();
 		}
-		if ( !EsAnfitrion() ) SeguirAjustes();
-		PodarConcesiones();
-		VencerEsperas();
+		PodarIdentificaciones();
 		if ( SinPantalla() ) return;
 		AsegurarHud();
 		Teclas();
-	}
-
-	// Los ajustes llegan por la cadena sincronizada del objeto de red; cuando cambia, se vuelven a leer.
-	private void SeguirAjustes()
-	{
-		if ( !HayRed() )
-		{
-			if ( RealTime.Now < proximaBusqueda ) return;
-			proximaBusqueda = RealTime.Now + 1f;
-			red = GenturyChatRed.Buscar( Scene );
-			if ( red == null ) return;
-		}
-		string cadena = red.Ajustes;
-		if ( cadena == null || cadena == ajustesVistos ) return;
-		ajustesVistos = cadena;
-		Ajustes = GenturyChatAjustes.Leer( cadena );
-		Historial.CambiarTope( Ajustes.Historial );
-		if ( VentanaViva() ) Ventana.Rehacer();
 	}
 
 	// El objeto de la ventana vive solo en esta máquina: ni se guarda ni viaja por la red.
@@ -504,7 +373,7 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 			return;
 		}
 		bool pausa = Game.IsMainMenuVisible;
-		if ( !Ajustes.Reemplazar )
+		if ( !Preferencias.Reemplazar )
 		{
 			bool soltada = Input.Keyboard.Released( GenturyChatPreferencias.TeclaValida( Preferencias.Tecla ) );
 			if ( GenturyChatReglas.AbrirConOtraTecla( soltada, true, false, false, Roto, pausa ) ) Ventana.Abrir();
@@ -543,146 +412,80 @@ public sealed class GenturyChatSistema : GameObjectSystem, IChatEvent
 			steamId = "" + de.SteamId;
 		}
 		GenturyChatMensaje m = Historial.Agregar( tipo, nombre, steamId, texto, DateTime.Now.ToString( "HH:mm" ) );
-		if ( tipo == 0 )
-		{
-			m.Espera = GenturyChatReglas.EsperaImagen( texto, Ajustes, Preferencias.Imagenes );
-			if ( m.Espera.Length > 0 ) esperando.Add( m );
-		}
-		AplicarConcesiones( m );
+		GenturyChatPuentes.ConsultarPrefijo( Scene, m );
+		AplicarIdentificaciones( m );
 		bool viva = VentanaViva();
 		if ( viva ) Ventana.Agregar( m );
-		if ( GenturyChatReglas.DebeSuprimir( EsAnfitrion(), EsDedicado(), de == null, HayOtros(), viva, Ajustes.Reemplazar ) )
+		if ( GenturyChatReglas.DebeSuprimir( EsAnfitrion(), EsDedicado(), de == null, HayOtros(), viva, Preferencias.Reemplazar ) )
 		{
 			if ( EsAnfitrion() && de != null ) porSuprimir = e;
 			else Marcar( e, true );
 		}
 	}
 
-	// ---- Lo que llega del anfitrión ----
-
-	// El anfitrión concedió la imagen de un mensaje. Acá se vuelve a validar con los ajustes de esta máquina: si
-	// algo no cierra, el mensaje queda como texto. Solo se pone en un mensaje de ese jugador recién llegado (dentro
-	// de EsperaConcesion), que todavía no tiene imagen y que contiene esa dirección; si no hay, la concesión espera
-	// a que llegue. Un mensaje más viejo con la misma dirección (uno rechazado por «espera») no la recibe.
-	// La preferencia «mostrar imágenes» no se mira acá: la imagen se anota igual en el mensaje (para que un admin la
-	// pueda quitar y para que, si el jugador las vuelve a prender, aparezca el recuadro), pero con las imágenes
-	// apagadas la fila no arma nada y nada se baja.
-	public void AlConceder( string steamId, string url, int imagenNumero )
+	// La imagen ya es visible sin número. El número permite quitarla puntualmente si hace falta.
+	public void AlIdentificar( string steamId, string url, int imagenNumero )
 	{
-		if ( !ConcesionValida( steamId, url, imagenNumero ) ) return;
+		if ( !IdentificacionValida( steamId, url, imagenNumero ) ) return;
 		if ( Historial.PorImagen( imagenNumero ) != null ) return;
-		PodarConcesiones();
-		foreach ( GenturyChatConcesion c in concesiones )
+		PodarIdentificaciones();
+		foreach ( GenturyChatIdentificacion c in identificaciones )
 		{
 			if ( c.Numero == imagenNumero ) return;
 		}
-		GenturyChatMensaje m = Historial.UltimoDe( steamId, url );
-		if ( m != null && RealTime.Now - m.Llegada <= EsperaConcesion )
+		GenturyChatMensaje m = Historial.SinNumero( steamId, url, RealTime.Now - EsperaIdentificacion );
+		if ( m != null )
 		{
-			PonerImagen( m, url, imagenNumero );
+			m.ImagenNumero = imagenNumero;
 			return;
 		}
-		if ( concesiones.Count >= MaxConcesiones ) concesiones.RemoveAt( 0 );
-		GenturyChatConcesion nueva = new GenturyChatConcesion();
+		if ( identificaciones.Count >= MaxIdentificaciones ) identificaciones.RemoveAt( 0 );
+		GenturyChatIdentificacion nueva = new GenturyChatIdentificacion();
 		nueva.SteamId = steamId;
 		nueva.Url = url;
 		nueva.Numero = imagenNumero;
-		nueva.Hasta = RealTime.Now + EsperaConcesion;
-		concesiones.Add( nueva );
+		nueva.Hasta = RealTime.Now + EsperaIdentificacion;
+		identificaciones.Add( nueva );
 	}
 
-	private bool ConcesionValida( string steamId, string url, int imagenNumero )
+	private bool IdentificacionValida( string steamId, string url, int imagenNumero )
 	{
 		if ( imagenNumero < 1 || string.IsNullOrEmpty( steamId ) || steamId.Length > 20 ) return false;
 		if ( string.IsNullOrEmpty( url ) || url.Length > Sandbox.Platform.Chat.MaxMessageLength ) return false;
-		return Ajustes.Imagenes && GenturyChatImagenes.Motivo( url, Ajustes.Sitios ) == "";
+		return GenturyChatImagenes.Admite( url );
 	}
 
-	private void PodarConcesiones()
+	private void PodarIdentificaciones()
 	{
 		float ahora = RealTime.Now;
-		for ( int i = concesiones.Count - 1; i >= 0; i-- )
+		for ( int i = identificaciones.Count - 1; i >= 0; i-- )
 		{
-			if ( concesiones[i].Hasta < ahora ) concesiones.RemoveAt( i );
+			if ( identificaciones[i].Hasta < ahora ) identificaciones.RemoveAt( i );
 		}
 	}
 
-	// Un mensaje que acaba de llegar: si tiene una concesión esperando, se le pone. Si algo falla, el mensaje
-	// queda como texto y el chat sigue.
-	private void AplicarConcesiones( GenturyChatMensaje m )
+	private void AplicarIdentificaciones( GenturyChatMensaje m )
 	{
-		try
+		if ( m.Imagen.Length == 0 || identificaciones.Count == 0 ) return;
+		PodarIdentificaciones();
+		for ( int i = 0; i < identificaciones.Count; i++ )
 		{
-			if ( concesiones.Count == 0 || m.Tipo != 0 || m.SteamId.Length == 0 ) return;
-			PodarConcesiones();
-			for ( int i = 0; i < concesiones.Count; i++ )
-			{
-				GenturyChatConcesion c = concesiones[i];
-				if ( c.SteamId != m.SteamId || m.Texto.IndexOf( c.Url, StringComparison.Ordinal ) < 0 ) continue;
-				concesiones.RemoveAt( i );
-				if ( ConcesionValida( c.SteamId, c.Url, c.Numero ) && Historial.PorImagen( c.Numero ) == null )
-				{
-					PonerImagen( m, c.Url, c.Numero );
-				}
-				return;
-			}
+			GenturyChatIdentificacion c = identificaciones[i];
+			if ( c.SteamId != m.SteamId || c.Url != m.Imagen ) continue;
+			m.ImagenNumero = c.Numero;
+			if ( c.Quitada ) m.ImagenEstado = 4;
+			identificaciones.RemoveAt( i );
+			return;
 		}
-		catch ( Exception e )
-		{
-			Log.Warning( "gentury-chat: aplicar una imagen concedida: " + e.Message );
-		}
-	}
-
-	// El anfitrión no concedió la imagen: el enlace vuelve.
-	public void AlNegar( string steamId, string url )
-	{
-		GenturyChatMensaje m = Historial.EsperandoDe( steamId, url );
-		if ( m != null ) DejarDeEsperar( m );
-	}
-
-	private void DejarDeEsperar( GenturyChatMensaje m )
-	{
-		esperando.Remove( m );
-		if ( m.Espera.Length == 0 ) return;
-		m.Espera = "";
-		if ( VentanaViva() ) Ventana.ActualizarImagen( m );
-	}
-
-	// Si el anfitrión no contestó, el enlace vuelve justo cuando la concesión ya no se aceptaría (EsperaConcesion):
-	// así nunca se ve y después desaparece.
-	private void VencerEsperas()
-	{
-		for ( int i = esperando.Count - 1; i >= 0; i-- )
-		{
-			if ( RealTime.Now - esperando[i].Llegada > EsperaConcesion ) DejarDeEsperar( esperando[i] );
-		}
-	}
-
-	private void PonerImagen( GenturyChatMensaje m, string url, int imagenNumero )
-	{
-		esperando.Remove( m );
-		m.Espera = "";
-		m.Imagen = url;
-		m.ImagenNumero = imagenNumero;
-		m.ImagenEstado = 0;
-		m.ImagenMotivo = "";
-		if ( VentanaViva() ) Ventana.ActualizarImagen( m );
-	}
-
-	// Solo le llega a quien mandó la imagen: un aviso que dice qué pasó y qué hacer.
-	public void AlRechazar( string motivo, string url )
-	{
-		if ( string.IsNullOrEmpty( motivo ) || !VentanaViva() ) return;
-		Ventana.AvisarRato( GenturyChatImagen.TextoDeRechazo( Idioma(), motivo, Ajustes.Sitios, (int)EsperaImagen ) );
 	}
 
 	// Un admin la quitó: deja de verse para todos, también si se estaba cargando o si todavía esperaba su mensaje.
 	public void AlQuitar( int imagenNumero )
 	{
 		if ( imagenNumero < 1 ) return;
-		for ( int i = concesiones.Count - 1; i >= 0; i-- )
+		for ( int i = identificaciones.Count - 1; i >= 0; i-- )
 		{
-			if ( concesiones[i].Numero == imagenNumero ) concesiones.RemoveAt( i );
+			if ( identificaciones[i].Numero == imagenNumero ) identificaciones[i].Quitada = true;
 		}
 		GenturyChatMensaje m = Historial.PorImagen( imagenNumero );
 		if ( m == null ) return;

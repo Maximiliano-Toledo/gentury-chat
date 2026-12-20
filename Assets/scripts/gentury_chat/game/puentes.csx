@@ -1,10 +1,55 @@
-// gentury-chat: puentes con el juego base y con SUPERUSER.
+// gentury-chat: puentes con el juego base y addons opcionales.
 // Es el único archivo que nombra tipos de afuera del motor, y solo dentro de cuerpos de métodos: si una
 // actualización los cambia, el addon carga igual y cada puente contesta algo sensato.
 // Cada puente son dos métodos: el privado nombra esos tipos y el público lo llama dentro de try/catch
 // (un tipo que falta hace fallar la llamada entera, antes del try del propio método).
 public static class GenturyChatPuentes
 {
+	// SUPERUSER resuelve el prefijo personal o del rango en el servidor. Solo usamos su etiqueta pública.
+	public static void ConsultarPrefijo( Scene escena, GenturyChatMensaje m )
+	{
+		if ( m.Tipo != 0 || string.IsNullOrEmpty( m.SteamId ) || m.SteamId == "0" ) return;
+		try
+		{
+			if ( Game.TypeLibrary.GetType( "SuperuserHost" ) != null ) LeerPrefijoSuperuser( escena, m );
+		}
+		catch ( Exception )
+		{
+			// Si el addon cambia o todavía no hay datos, igual se muestra el mensaje.
+		}
+	}
+
+	private static void LeerPrefijoSuperuser( Scene escena, GenturyChatMensaje m )
+	{
+		var host = SuperuserHost.Find( escena );
+		if ( host == null ) return;
+		var tags = host.PlayerTags;
+		tags.Read( host.Ranks );
+		// false elige la etiqueta del jugador, sin la variante exclusiva del marcador.
+		m.PonerPrefijo( tags.Source( m.SteamId, false ), tags.Ink( m.SteamId ) );
+	}
+
+	public static bool DibujarPrefijo( Sandbox.UI.Panel autor, GenturyChatMensaje m )
+	{
+		if ( string.IsNullOrEmpty( m.Prefijo ) ) return false;
+		try
+		{
+			return Game.TypeLibrary.GetType( "SBStyledText" ) != null && DibujarPrefijoSuperuser( autor, m );
+		}
+		catch ( Exception )
+		{
+			return false;
+		}
+	}
+
+	private static bool DibujarPrefijoSuperuser( Sandbox.UI.Panel autor, GenturyChatMensaje m )
+	{
+		var etiqueta = autor.AddChild( new SBStyledText() );
+		etiqueta.AddClass( "genturychat-prefijo" );
+		etiqueta.Show( m.Prefijo, m.ColorPrefijo );
+		return !etiqueta.HasClass( "sb-style-empty" );
+	}
+
 	public static bool EsAdmin( Connection c )
 	{
 		if ( c == null ) return false;
@@ -21,28 +66,6 @@ public static class GenturyChatPuentes
 	private static bool EsAdminDelJuego( Connection c )
 	{
 		return Permissions.Has( c, Permissions.Admin );
-	}
-
-	// Los rangos de SUPERUSER de un jugador, en minúsculas y separados por coma. Sin SUPERUSER, "".
-	public static string Rangos( Connection c )
-	{
-		if ( c == null ) return "";
-		try
-		{
-			if ( TypeLibrary.GetType( "Superuser" ) == null ) return "";
-			return RangosDeSuperuser( c ) ?? "";
-		}
-		catch ( Exception )
-		{
-			return "";
-		}
-	}
-
-	private static string RangosDeSuperuser( Connection c )
-	{
-		List<string> rangos = Superuser.RanksOf( c );
-		if ( rangos == null ) return "";
-		return string.Join( ",", rangos ).ToLowerInvariant();
 	}
 
 	// Copia al portapapeles con una función pública del juego base: su menú de «Copiar» de las listas.
@@ -83,26 +106,16 @@ public static class GenturyChatPuentes
 		return copiado;
 	}
 
-	// «es» o «en»: el idioma del juego no está al alcance de un script, así que se resuelven frases
-	// del juego base y se comparan con su traducción al castellano.
+	// El código de idioma admite variantes regionales como es-AR.
 	public static string IdiomaDetectado()
 	{
 		try
 		{
-			return IdiomaDelJuego();
+			return Game.Language.SelectedCode;
 		}
 		catch ( Exception )
 		{
 			return "en";
 		}
-	}
-
-	private static string IdiomaDelJuego()
-	{
-		if ( LocalizedText.Resolve( "#spawnmenu.tab.spawnlists" ) == "Listas de creación" ) return "es";
-		if ( LocalizedText.Resolve( "#spawnmenu.spawnlist.new_button" ) == "Nueva lista de creación" ) return "es";
-		string herramienta = LocalizedText.Resolve( "#asset.toolgun.description" );
-		if ( herramienta == "Vaya herramienta estás hecho." || herramienta == "Eres toda una herramienta." ) return "es";
-		return "en";
 	}
 }

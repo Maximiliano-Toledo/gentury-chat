@@ -12,54 +12,15 @@ public static class GenturyChatReglas
 		return ventanaViva && reemplazar && !esDedicado && ( !esAnfitrion || sinRemitente || !hayOtros );
 	}
 
-	// La dirección que hay que esconder mientras el anfitrión contesta si concede la imagen, o "". Sin esto el
-	// enlace se vería un instante y después desaparecería.
-	public static string EsperaImagen( string mensaje, GenturyChatAjustes ajustes, bool imagenesDelJugador )
-	{
-		if ( ajustes == null || !imagenesDelJugador || !ajustes.Imagenes || !ajustes.ImagenesSolas ) return "";
-		string url = GenturyChatEnlaces.Primero( mensaje );
-		if ( url.Length == 0 || GenturyChatImagenes.Motivo( url, ajustes.Sitios ).Length > 0 ) return "";
-		return url;
-	}
-
-	// La dirección que no se muestra en un mensaje, o "". Se esconde mientras la imagen se espera, se carga o está a la
-	// vista; vuelve si no se pudo mostrar, si el jugador la ocultó o si apagó todas. La que quitó un admin no vuelve.
+	// El enlace queda visible cuando no se carga la imagen o falla la descarga.
 	public static string EnlaceEscondido( GenturyChatMensaje m, bool imagenesDelJugador, bool solas )
 	{
 		if ( m == null ) return "";
-		if ( m.ImagenNumero < 1 ) return imagenesDelJugador ? m.Espera : "";
+		if ( string.IsNullOrEmpty( m.Imagen ) ) return "";
 		if ( m.ImagenEstado == 4 ) return m.Imagen;
 		if ( !imagenesDelJugador || m.ImagenOculta || m.ImagenEstado == 3 ) return "";
 		if ( m.ImagenEstado == 0 && !solas && !m.ImagenPedida ) return "";
 		return m.Imagen;
-	}
-
-	private static bool EstaEn( string lista, string buscado )
-	{
-		if ( string.IsNullOrEmpty( lista ) ) return false;
-		string[] partes = lista.Split( ',' );
-		for ( int i = 0; i < partes.Length; i++ )
-		{
-			if ( partes[i].Trim().ToLowerInvariant() == buscado ) return true;
-		}
-		return false;
-	}
-
-	// Quién puede mandar imágenes. «admin» en la lista no es un rango: quiere decir «nadie más que los admins».
-	public static bool PuedeImagen( bool prendidas, bool esAdmin, string rangosDelJugador, string rangosPermitidos )
-	{
-		if ( !prendidas ) return false;
-		if ( esAdmin ) return true;
-		if ( EstaEn( rangosPermitidos, "todos" ) ) return true;
-		if ( string.IsNullOrEmpty( rangosDelJugador ) ) return false;
-		string[] suyos = rangosDelJugador.Split( ',' );
-		for ( int i = 0; i < suyos.Length; i++ )
-		{
-			string rango = suyos[i].Trim().ToLowerInvariant();
-			if ( rango.Length == 0 || rango == "admin" || rango == "todos" ) continue;
-			if ( EstaEn( rangosPermitidos, rango ) ) return true;
-		}
-		return false;
 	}
 
 	// Los avisos de entrada y salida del motor vienen fijos en inglés: en castellano se traducen al mostrarlos.
@@ -72,11 +33,6 @@ public static class GenturyChatReglas
 		if ( texto.EndsWith( SeFue, StringComparison.Ordinal ) && texto.Length > Mano.Length + SeFue.Length )
 			return Mano + texto.Substring( Mano.Length, texto.Length - Mano.Length - SeFue.Length ) + " se fue del servidor";
 		return texto;
-	}
-
-	public static bool MuyPronto( float ahora, float ultima, float espera )
-	{
-		return ahora - ultima < espera;
 	}
 
 	// Cuándo el addon consume la tecla de chat y abre su ventana.

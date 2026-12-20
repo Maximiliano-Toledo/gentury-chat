@@ -1,6 +1,4 @@
-// gentury-chat: el tema de la ventana. Cada jugador lo arma en «Para vos» (base, fondo, acento, densidad y fuente)
-// o se queda con el de fábrica que eligió el admin en «Servidor». La hoja de estilos sale de acá: GenturyChatEstilos
-// tiene la plantilla con fichas ({texto}, {acento}…) y GenturyChatTema pone sus valores.
+// Tema local. Cada cambio visual genera una hoja para la ventana y el menú.
 public sealed class GenturyChatTema
 {
 	// El fondo es la opacidad de la ventana abierta, en por ciento. Cerrada, cada fila lleva su propio fondo:
@@ -17,6 +15,9 @@ public sealed class GenturyChatTema
 	// 0 oscura, 1 clara.
 	public int Base;
 	public int Fondo = 95;
+	// La opacidad de las filas es independiente de la del panel abierto.
+	public int OpacidadFilas = 76;
+	public int Radio = 10;
 	public int Acento;
 	// 0 cómoda, 1 compacta.
 	public int Densidad;
@@ -44,7 +45,7 @@ public sealed class GenturyChatTema
 	// Todas las fichas que la plantilla puede usar. verificar.py controla que no use otra.
 	public static readonly string[] Fichas = { "fondo_rgb", "superficie", "superficie_rgb", "campo", "borde", "borde_fuerte",
 		"texto", "texto2", "texto3", "texto4", "tenue", "peligro", "halo", "fondo_abierta", "fondo_fila",
-		"acento", "acento_suave", "acento_rgb", "sobre_acento", "fuente" };
+		"acento", "acento_suave", "acento_rgb", "sobre_acento", "fuente", "radio", "radio_interior" };
 
 	public static string IdValido( string id )
 	{
@@ -83,6 +84,7 @@ public sealed class GenturyChatTema
 			t.Densidad = 1;
 			t.Fuente = 2;
 		}
+		t.OpacidadFilas = ( t.Fondo * FactorFilas + 50 ) / 100;
 		return t;
 	}
 
@@ -98,6 +100,8 @@ public sealed class GenturyChatTema
 		GenturyChatTema t = new GenturyChatTema();
 		t.Base = Base;
 		t.Fondo = Fondo;
+		t.Radio = Radio;
+		t.OpacidadFilas = OpacidadFilas;
 		t.Acento = Acento;
 		t.Densidad = Densidad;
 		t.Fuente = Fuente;
@@ -106,7 +110,7 @@ public sealed class GenturyChatTema
 
 	public bool Igual( GenturyChatTema otro )
 	{
-		return otro != null && otro.Base == Base && otro.Fondo == Fondo && otro.Acento == Acento && otro.Densidad == Densidad && otro.Fuente == Fuente;
+		return otro != null && otro.Radio == Radio && otro.OpacidadFilas == OpacidadFilas && otro.Base == Base && otro.Fondo == Fondo && otro.Acento == Acento && otro.Densidad == Densidad && otro.Fuente == Fuente;
 	}
 
 	// El tema armado que es igual a este, o -1.
@@ -124,6 +128,8 @@ public sealed class GenturyChatTema
 	{
 		Base = Base == 1 ? 1 : 0;
 		Fondo = FondoValido( Fondo );
+		Radio = Radio < 0 ? 0 : ( Radio > 20 ? 20 : Radio );
+		OpacidadFilas = OpacidadFilas < 0 ? 0 : ( OpacidadFilas > 100 ? 100 : OpacidadFilas );
 		Acento = Acento < 0 || Acento >= Acentos.Length ? 0 : Acento;
 		Densidad = Densidad == 1 ? 1 : 0;
 		Fuente = Fuente < 0 || Fuente >= Fuentes.Length ? 0 : Fuente;
@@ -132,7 +138,7 @@ public sealed class GenturyChatTema
 	// Lo que cambia la hoja de estilos: dos temas con la misma firma comparten hoja. La densidad va por clase.
 	public string Firma()
 	{
-		return "genturychat-tema-" + Base + "-" + Fondo + "-" + Acento + "-" + Fuente;
+		return "genturychat-tema-" + Base + "-" + Fondo + "-" + Acento + "-" + Fuente + "-" + Radio + "-" + FondoDeFila();
 	}
 
 	public string ColorAcento()
@@ -155,7 +161,7 @@ public sealed class GenturyChatTema
 		return Base == 1 ? "#f4f6f8" : "#141a21";
 	}
 
-	// El color de muestra de un acento en «Para vos»: el tono que se va a ver con la base de este tema.
+	// El color de muestra de un acento en «Diseño»: el tono que se va a ver con la base de este tema.
 	public string Muestra( int acento )
 	{
 		if ( acento < 0 || acento >= Acentos.Length ) return Vivos[0];
@@ -165,17 +171,17 @@ public sealed class GenturyChatTema
 	// Cuánto fondo lleva cada fila con la ventana cerrada, en centésimos.
 	public int FondoDeFila()
 	{
-		return ( Fondo * FactorFilas + 50 ) / 100;
+		return OpacidadFilas;
 	}
 
 	// Con mucha transparencia, lo que se ve detrás del texto es el mapa. Se mira el peor: blanco detrás del texto
-	// claro, negro detrás del oscuro, y la fila cerrada, que es la de menos fondo. Si el texto o el nombre no llegan
+	// claro, negro detrás del oscuro y la menor de las dos opacidades. Si el texto o el nombre no llegan
 	// al contraste mínimo, el texto lleva un halo de la base que lo separa del mapa.
 	public bool NecesitaHalo()
 	{
 		string fondo = ColorFondo();
 		string mapa = Base == 1 ? "#000000" : "#ffffff";
-		int alfa = FondoDeFila();
+		int alfa = Math.Min( Fondo, FondoDeFila() );
 		int r = Mezcla( Canal( fondo, 0 ), Canal( mapa, 0 ), alfa );
 		int g = Mezcla( Canal( fondo, 1 ), Canal( mapa, 1 ), alfa );
 		int b = Mezcla( Canal( fondo, 2 ), Canal( mapa, 2 ), alfa );
@@ -253,6 +259,8 @@ public sealed class GenturyChatTema
 		v["acento_rgb"] = Canal( acento, 0 ) + ", " + Canal( acento, 1 ) + ", " + Canal( acento, 2 );
 		v["sobre_acento"] = Base == 1 ? "#ffffff" : "#0d1319";
 		v["fuente"] = Fuentes[Fuente];
+		v["radio"] = Radio + "px";
+		v["radio_interior"] = ( Radio * 3 / 5 ) + "px";
 		return v;
 	}
 }

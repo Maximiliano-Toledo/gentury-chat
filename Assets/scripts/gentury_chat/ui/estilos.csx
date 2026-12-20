@@ -12,7 +12,7 @@ public static class GenturyChatEstilos
 ";
 
 	public const string Hoja = @"
-.genturychat { position: absolute; left: 64px; bottom: 20%; width: 600px; height: 446px; flex-direction: column; padding: 12px; gap: 8px; border: 1px solid rgba( 44, 55, 67, 0 ); border-radius: 10px; background-color: rgba( {fondo_rgb}, 0 ); font-family: {fuente}; font-size: 15px; font-weight: 400; color: {texto}; pointer-events: none; transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
+.genturychat { position: absolute; left: 64px; bottom: 20%; width: 600px; height: 446px; flex-direction: column; padding: 12px; gap: 8px; border: 1px solid rgba( 44, 55, 67, 0 ); border-radius: {radio}; background-color: rgba( {fondo_rgb}, 0 ); font-family: {fuente}; font-size: 15px; font-weight: 400; color: {texto}; pointer-events: none; transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
 .genturychat.genturychat-letra0 { font-size: 13px; }
 .genturychat.genturychat-letra2 { font-size: 18px; }
 .genturychat.genturychat-abierta { pointer-events: all; background-color: {fondo_abierta}; border-color: {borde}; box-shadow: 0px 8px 24px rgba( 0, 0, 0, 0.45 ); transition: background-color 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ), border-color 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
@@ -44,7 +44,7 @@ public static class GenturyChatEstilos
 .genturychat-sin-reemplazo .genturychat-lista { opacity: 0; }
 .genturychat-abierta.genturychat-sin-reemplazo .genturychat-lista { opacity: 1; }
 
-.genturychat-fila { flex-direction: row; flex-shrink: 0; align-items: flex-start; align-self: flex-start; max-width: 100%; gap: 8px; padding: 4px 8px; border-radius: 6px; background-color: {fondo_fila}; opacity: 1; transition: opacity 0.35s ease-out, background-color 0.15s ease-out, transform 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
+.genturychat-fila { flex-direction: row; flex-shrink: 0; align-items: flex-start; align-self: flex-start; max-width: 100%; gap: 8px; padding: 4px 8px; border-radius: {radio_interior}; background-color: {fondo_fila}; opacity: 1; transition: opacity 0.35s ease-out, background-color 0.15s ease-out, transform 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
 .genturychat-fila:intro { opacity: 0; transform: translateY( 8px ); }
 .genturychat-fila.genturychat-vieja { opacity: 0; }
 .genturychat-abierta .genturychat-fila { align-self: stretch; background-color: rgba( {fondo_rgb}, 0 ); }
@@ -54,7 +54,7 @@ public static class GenturyChatEstilos
 .genturychat-abierta .genturychat-fila.genturychat-marcada { background-color: rgba( {acento_rgb}, 0.22 ); }
 .genturychat-abierta .genturychat-fila.genturychat-marcada:hover { background-color: rgba( {acento_rgb}, 0.28 ); }
 
-.genturychat-avatar { flex-shrink: 0; width: 22px; height: 22px; border-radius: 5px; background-color: {borde}; background-size: cover; }
+.genturychat-avatar { flex-shrink: 0; width: 22px; height: 22px; border-radius: {radio_interior}; background-color: {borde}; background-size: cover; }
 .genturychat-letra0 .genturychat-avatar { width: 20px; height: 20px; }
 .genturychat-letra2 .genturychat-avatar { width: 26px; height: 26px; }
 .genturychat-icono { flex-shrink: 0; width: 22px; height: 22px; justify-content: center; align-items: center; font-size: 18px; color: {texto3}; }
@@ -63,11 +63,16 @@ public static class GenturyChatEstilos
 .genturychat-letra2 .genturychat-chip { height: 26px; }
 
 .genturychat-contenido { flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0px; gap: 4px; }
+.genturychat-autor { flex-direction: row; align-items: center; gap: 5px; min-width: 0px; max-width: 100%; }
+.genturychat-autor .genturychat-prefijo { max-width: 44%; flex-shrink: 1; overflow: hidden; pointer-events: none; }
+.genturychat-autor .genturychat-hora { flex-shrink: 0; }
+.genturychat-autor .genturychat-nombre { min-width: 0px; white-space: normal; word-break: break-word; }
 .genturychat-cuerpo { display: block; flex-shrink: 0; white-space: normal; word-break: break-word; }
 .genturychat-in { display: inline; white-space: normal; word-break: break-word; }
 .genturychat-nombre { font-weight: 600; color: {acento}; }
 .genturychat-hora { color: {texto4}; }
 .genturychat-enlace { color: {acento_suave}; text-decoration: underline; }
+.genturychat-abierta .genturychat-enlace, .genturychat-abierta .genturychat-imagen-foto { pointer-events: all; cursor: pointer; }
 .genturychat-aviso .genturychat-tramo { font-weight: 500; color: {texto3}; }
 
 .genturychat-nuevos { position: absolute; right: 8px; bottom: 6px; flex-direction: row; align-items: center; gap: 4px; height: 28px; padding: 0px 10px 0px 6px; border-radius: 14px; background-color: {acento}; font-size: 12px; font-weight: 600; color: {sobre_acento}; opacity: 0; pointer-events: none; transform: translateY( 4px ); transition: opacity 0.15s ease-out, transform 0.15s ease-out, background-color 0.15s ease-out; }
@@ -82,14 +87,14 @@ public static class GenturyChatEstilos
 .genturychat-pie { flex-direction: row; align-items: center; flex-shrink: 0; min-height: 36px; gap: 6px; opacity: 0; transition: opacity 0.15s ease-out; }
 .genturychat-abierta .genturychat-pie { opacity: 1; transition: opacity 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
 
-.genturychat-campo { flex-grow: 1; flex-shrink: 1; min-width: 0px; height: 36px; padding: 0px 10px; align-items: center; border: 1px solid {borde}; border-radius: 6px; background-color: {campo}; font-family: {fuente}; font-size: 15px; font-weight: 400; color: {texto}; caret-color: {acento}; transition: border-color 0.15s ease-out; }
+.genturychat-campo { flex-grow: 1; flex-shrink: 1; min-width: 0px; height: 36px; padding: 0px 10px; align-items: center; border: 1px solid {borde}; border-radius: {radio_interior}; background-color: {campo}; font-family: {fuente}; font-size: 15px; font-weight: 400; color: {texto}; caret-color: {acento}; transition: border-color 0.15s ease-out; }
 .genturychat-campo:hover { border-color: {borde_fuerte}; }
 .genturychat-campo:focus { border-color: {acento}; }
 .genturychat-campo .placeholder { color: {texto4}; }
 .genturychat-contador { flex-shrink: 0; width: 30px; justify-content: flex-end; font-size: 13px; font-weight: 500; color: {texto3}; display: none; }
 .genturychat-contador.genturychat-visible { display: flex; }
 .genturychat-contador.genturychat-justo { color: {peligro}; }
-.genturychat-boton { flex-shrink: 0; width: 36px; height: 36px; justify-content: center; align-items: center; border: 1px solid rgba( 44, 55, 67, 0 ); border-radius: 6px; background-color: rgba( {acento_rgb}, 0 ); transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
+.genturychat-boton { flex-shrink: 0; width: 36px; height: 36px; justify-content: center; align-items: center; border: 1px solid rgba( 44, 55, 67, 0 ); border-radius: {radio_interior}; background-color: rgba( {acento_rgb}, 0 ); transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
 .genturychat-boton:hover { background-color: rgba( {acento_rgb}, 0.12 ); }
 .genturychat-boton:active { background-color: rgba( {acento_rgb}, 0.22 ); }
 .genturychat-boton.genturychat-activo { background-color: rgba( {acento_rgb}, 0.18 ); border-color: {acento}; }
@@ -106,7 +111,7 @@ public static class GenturyChatEstilos
 .genturychat-sugerencia-nombre { font-size: 13px; font-weight: 500; color: {texto2}; }
 .genturychat-sugerencias-pista { position: absolute; right: 10px; top: 9px; height: 20px; padding: 0px 6px; align-items: center; border: 1px solid {borde_fuerte}; border-radius: 4px; font-size: 12px; font-weight: 600; color: {texto3}; }
 
-.genturychat-emojis { position: absolute; width: 336px; height: 388px; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid {borde}; border-radius: 10px; background-color: rgba( {fondo_rgb}, 0.97 ); box-shadow: 0px 8px 24px rgba( 0, 0, 0, 0.45 ); opacity: 0; pointer-events: none; transform: scale( 0.99 ); transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
+.genturychat-emojis { position: absolute; width: 336px; height: 388px; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid {borde}; border-radius: {radio}; background-color: rgba( {fondo_rgb}, 0.97 ); box-shadow: 0px 8px 24px rgba( 0, 0, 0, 0.45 ); opacity: 0; pointer-events: none; transform: scale( 0.99 ); transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
 .genturychat-pos0 .genturychat-emojis { transform-origin: 0% 100%; }
 .genturychat-pos1 .genturychat-emojis { transform-origin: 0% 0%; }
 .genturychat-pos2 .genturychat-emojis { transform-origin: 100% 100%; }
@@ -126,7 +131,7 @@ public static class GenturyChatEstilos
 
 .genturychat-seleccion { flex-direction: row; align-items: center; flex-shrink: 0; gap: 6px; margin-top: 6px; padding: 5px 5px 5px 12px; border: 1px solid {borde}; border-radius: 8px; background-color: {superficie}; }
 .genturychat-seleccion-pista { flex-grow: 1; flex-shrink: 1; min-width: 0px; font-size: 13px; font-weight: 500; color: {texto3}; }
-.genturychat-accion { flex-shrink: 0; height: 30px; padding: 0px 12px; align-items: center; border-radius: 6px; background-color: rgba( {acento_rgb}, 0 ); font-size: 13px; font-weight: 600; color: {texto2}; transition: background-color 0.15s ease-out; }
+.genturychat-accion { flex-shrink: 0; height: 30px; padding: 0px 12px; align-items: center; border-radius: {radio_interior}; background-color: rgba( {acento_rgb}, 0 ); font-size: 13px; font-weight: 600; color: {texto2}; transition: background-color 0.15s ease-out; }
 .genturychat-accion:hover { background-color: rgba( {acento_rgb}, 0.12 ); color: {texto}; }
 .genturychat-accion.genturychat-principal { background-color: {acento}; color: {sobre_acento}; }
 .genturychat-accion.genturychat-principal:hover { background-color: {acento_suave}; color: {sobre_acento}; }
@@ -144,7 +149,7 @@ public static class GenturyChatEstilos
 .genturychat-imagen-texto { color: {texto2}; white-space: normal; word-break: break-word; }
 .genturychat-imagen-sitio { font-size: 12px; font-weight: 500; color: {texto3}; white-space: normal; word-break: break-word; }
 .genturychat-imagen.genturychat-imagen-sola { padding: 0px; border-width: 0px; background-color: rgba( {superficie_rgb}, 0 ); }
-.genturychat-imagen-marco { flex-shrink: 0; justify-content: center; align-items: center; border-radius: 6px; background-color: {campo}; overflow: hidden; }
+.genturychat-imagen-marco { flex-shrink: 0; justify-content: center; align-items: center; border-radius: {radio_interior}; background-color: {campo}; overflow: hidden; }
 .genturychat-imagen-hueco { position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; justify-content: center; align-items: center; font-size: 28px; color: {tenue}; animation-name: genturychat-late; animation-duration: 1s; animation-iteration-count: infinite; animation-timing-function: linear; transition: opacity 0.4s ease-in-out; }
 .genturychat-cargada .genturychat-imagen-hueco { opacity: 0; animation-name: none; }
 @keyframes genturychat-late { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
@@ -167,7 +172,7 @@ public static class GenturyChatEstilos
 .genturychat-cabecera .genturychat-boton { width: 28px; height: 28px; cursor: pointer; }
 .genturychat-cabecera .genturychat-boton-icono { font-size: 18px; }
 
-.genturychat-ajustes { position: absolute; width: 440px; height: 560px; flex-direction: column; border: 1px solid {borde}; border-radius: 10px; background-color: rgba( {fondo_rgb}, 0.97 ); box-shadow: 0px 8px 24px rgba( 0, 0, 0, 0.45 ); font-size: 14px; font-weight: 400; color: {texto}; pointer-events: all; opacity: 1; transform: scale( 1 ); transition: opacity 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ), transform 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
+.genturychat-ajustes { position: absolute; width: 440px; height: 560px; flex-direction: column; border: 1px solid {borde}; border-radius: {radio}; background-color: rgba( {fondo_rgb}, 0.97 ); box-shadow: 0px 8px 24px rgba( 0, 0, 0, 0.45 ); font-size: 14px; font-weight: 400; color: {texto}; pointer-events: all; opacity: 1; transform: scale( 1 ); transition: opacity 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ), transform 0.25s cubic-bezier( 0.22, 1, 0.36, 1 ); }
 .genturychat-ajustes:intro { opacity: 0; transform: scale( 0.99 ); }
 .genturychat-pos0 .genturychat-ajustes { transform-origin: 0% 100%; }
 .genturychat-pos1 .genturychat-ajustes { transform-origin: 0% 0%; }
@@ -188,11 +193,9 @@ public static class GenturyChatEstilos
 .genturychat-ajustes-nota { flex-shrink: 0; font-size: 13px; font-weight: 400; color: {texto3}; white-space: normal; word-break: break-word; }
 .genturychat-letra0 .genturychat-ajustes-nota { font-size: 12px; }
 .genturychat-letra2 .genturychat-ajustes-nota { font-size: 15px; }
-.genturychat-ajustes-nota.genturychat-cambia { color: {acento_suave}; }
-.genturychat-ajustes-nota.genturychat-mal { color: {peligro}; }
 .genturychat-opciones { flex-direction: column; flex-shrink: 0; gap: 3px; padding: 3px; border: 1px solid {borde}; border-radius: 8px; background-color: {campo}; }
 .genturychat-opciones-fila { flex-direction: row; gap: 3px; }
-.genturychat-opcion { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px; min-height: 32px; padding: 4px 6px; justify-content: center; align-items: center; border: 1px solid rgba( {acento_rgb}, 0 ); border-radius: 6px; background-color: rgba( {acento_rgb}, 0 ); font-weight: 500; color: {texto2}; text-align: center; white-space: normal; cursor: pointer; transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
+.genturychat-opcion { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px; min-height: 32px; padding: 4px 6px; justify-content: center; align-items: center; border: 1px solid rgba( {acento_rgb}, 0 ); border-radius: {radio_interior}; background-color: rgba( {acento_rgb}, 0 ); font-weight: 500; color: {texto2}; text-align: center; white-space: normal; cursor: pointer; transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
 .genturychat-opcion:hover { background-color: rgba( {acento_rgb}, 0.12 ); color: {texto}; }
 .genturychat-opciones-lista .genturychat-opcion { justify-content: flex-start; padding: 4px 12px; text-align: left; }
 .genturychat-opcion.genturychat-elegida { background-color: rgba( {acento_rgb}, 0.18 ); border-color: {acento}; color: {texto}; }
@@ -204,26 +207,7 @@ public static class GenturyChatEstilos
 .genturychat-casilla.genturychat-marcada .genturychat-casilla-marca { opacity: 1; }
 .genturychat-casilla-textos { flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0px; gap: 3px; }
 .genturychat-casilla-texto { font-weight: 500; color: {texto}; white-space: normal; }
-.genturychat-ajustes-numero { flex-direction: row; flex-shrink: 0; align-items: center; gap: 10px; }
-.genturychat-ajustes-numero .genturychat-ajustes-rotulo { flex-grow: 1; flex-shrink: 1; min-width: 0px; }
-.genturychat-ajustes .genturychat-campo { font-size: 14px; }
-.genturychat-letra2 .genturychat-ajustes .genturychat-campo { font-size: 17px; }
-.genturychat-ajustes-entrada { flex-grow: 0; flex-shrink: 0; width: 96px; }
-.genturychat-ajustes-rangos { flex-grow: 0; flex-shrink: 0; width: 100%; }
-.genturychat-ajustes-marco { flex-direction: column; flex-shrink: 0; max-height: 150px; overflow-y: scroll; border-radius: 6px; }
-.genturychat-ajustes-sitios { flex-grow: 0; flex-shrink: 0; width: 100%; height: auto; min-height: 112px; padding: 8px 10px; align-items: flex-start; }
-.genturychat-ajustes-sitios label { width: 100%; white-space: pre-wrap; word-break: break-all; }
-.genturychat-ajustes-avisos { flex-direction: column; flex-shrink: 0; gap: 2px; }
-.genturychat-ajustes-aviso { flex-direction: column; flex-shrink: 0; gap: 8px; padding: 9px 12px; border: 1px solid {acento}; border-radius: 8px; background-color: {superficie}; }
-.genturychat-ajustes-aviso-texto { font-size: 13px; color: {texto}; white-space: normal; }
-.genturychat-ajustes-aviso .genturychat-accion { align-self: flex-start; border: 1px solid {borde_fuerte}; }
-.genturychat-ajustes-pie { flex-direction: row; flex-shrink: 0; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-top: 1px solid {borde}; }
-.genturychat-ajustes-estado { flex-grow: 1; flex-shrink: 1; min-width: 0px; font-size: 13px; font-weight: 500; color: {texto3}; white-space: normal; }
-.genturychat-ajustes-estado.genturychat-bien { color: {acento_suave}; }
-.genturychat-ajustes-estado.genturychat-mal { color: {peligro}; }
 .genturychat-ajustes-fabrica { align-self: flex-start; border: 1px solid {borde_fuerte}; cursor: pointer; }
-.genturychat-ajustes-guardar { height: 34px; padding: 0px 18px; }
-.genturychat-accion.genturychat-principal.genturychat-deshabilitada { background-color: {borde}; color: {texto4}; cursor: default; }
 .genturychat-boton:focus, .genturychat-accion:focus, .genturychat-opcion:focus, .genturychat-pestana:focus, .genturychat-nuevos:focus { outline: 2px solid {acento_suave}; }
 .genturychat-casilla:focus .genturychat-casilla-caja { outline: 2px solid {acento_suave}; }
 .genturychat-emojis-grilla:focus .genturychat-emoji.genturychat-marcada, .genturychat-emojis-recientes:focus .genturychat-emoji.genturychat-marcada { background-color: rgba( {acento_rgb}, 0.22 ); outline: 2px solid {acento_suave}; }
@@ -257,7 +241,7 @@ public static class GenturyChatEstilos
 .genturychat-deslizador-lleno { position: absolute; left: 0px; top: 11px; height: 6px; border-radius: 3px; background-color: {acento}; }
 .genturychat-deslizador-perilla { position: absolute; top: 5px; width: 18px; height: 18px; margin-left: -9px; border: 2px solid {acento}; border-radius: 9px; background-color: {texto}; transition: border-color 0.15s ease-out; }
 .genturychat-deslizador-pista:hover .genturychat-deslizador-perilla { border-color: {acento_suave}; }
-.genturychat-deslizador-valor { flex-shrink: 0; width: 48px; justify-content: flex-end; font-weight: 600; color: {texto2}; }
+.genturychat-deslizador-valor { flex-shrink: 0; width: 72px; justify-content: flex-end; font-weight: 600; color: {texto2}; }
 .genturychat-deslizador-pista:focus .genturychat-deslizador-perilla { outline: 2px solid {acento_suave}; }
 .genturychat-muestra:focus { outline: 2px solid {acento_suave}; }
 ";

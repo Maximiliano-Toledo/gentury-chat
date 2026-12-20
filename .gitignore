@@ -3,3 +3,5 @@
 /.vs/
 *.slnx
 *.scene_c
+/tests/bin/
+/tests/obj/

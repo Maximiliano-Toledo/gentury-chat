@@ -8,21 +8,42 @@ public sealed class GenturyChatMensaje
 	public string SteamId = "";
 	public string Texto = "";
 	public string Hora = "";
-	// Dirección de imagen que concedió el servidor, o "".
-	public string Imagen = "";
+	// Etiqueta pública al recibir el mensaje. No forma parte del nombre, del texto ni de la copia.
+	public string Prefijo { get; private set; } = "";
+	public string ColorPrefijo { get; private set; } = "";
+
+	public void PonerPrefijo( string fuente, string color )
+	{
+		if ( Tipo != 0 || string.IsNullOrEmpty( SteamId ) || SteamId == "0" ) return;
+		// El límite de texto con formato de SUPERUSER es de 1024 caracteres.
+		if ( string.IsNullOrWhiteSpace( fuente ) || fuente.Length > 1024 ) return;
+		Prefijo = fuente;
+		ColorPrefijo = color ?? "";
+	}
+
+	// Enlace detectado localmente. El número solo sirve para moderación.
+	public string Imagen { get; private set; } = "";
+	private bool sitioConocido;
+
+	public void DetectarImagen()
+	{
+		Imagen = Tipo == 0 ? GenturyChatImagenes.Primera( Texto ) : "";
+		sitioConocido = Imagen.Length > 0 && GenturyChatImagenes.Automatica( Imagen );
+	}
+
 	public int ImagenNumero;
 	// 0 sin pedir, 1 cargando, 2 a la vista, 3 no se pudo mostrar, 4 quitada por un admin.
 	public int ImagenEstado;
-	// En el estado 3, por qué: los de GenturyChatImagenes.MotivoCarga, «tiempo», «permitida» (el servidor dejó de permitir
-	// ese sitio), «apagadas» (el servidor apagó las imágenes) u «otro» (falló el addon).
 	public string ImagenMotivo = "";
-	// El jugador pidió verla (con «Ver» o desde el menú): se carga aunque el servidor no las muestre solas.
+	// El jugador pidió verla (con «Ver» o desde el menú): se carga aunque la carga automática esté apagada.
 	public bool ImagenPedida;
 	// El jugador la ocultó desde el menú: vuelve el enlace hasta que pida verla.
 	public bool ImagenOculta;
-	// La dirección que no se muestra mientras el anfitrión contesta si concede la imagen, o "".
-	public string Espera = "";
-	// Cuándo llegó a esta máquina (RealTime): una concesión solo se pone en un mensaje recién llegado.
+	public bool Automatica( GenturyChatPreferencias p )
+	{
+		return p.Imagenes && p.ImagenesSolas && sitioConocido;
+	}
+	// Cuándo llegó a esta máquina (RealTime): la identificación para moderación solo se pone en un mensaje recién llegado.
 	public float Llegada;
 }
 
@@ -62,6 +83,7 @@ public sealed class GenturyChatHistorial
 		m.Nombre = nombre ?? "";
 		m.SteamId = steamId ?? "";
 		m.Texto = texto ?? "";
+		m.DetectarImagen();
 		m.Hora = hora ?? "";
 		m.Llegada = RealTime.Now;
 		lista.Add( m );
@@ -84,25 +106,12 @@ public sealed class GenturyChatHistorial
 		return null;
 	}
 
-	// El mensaje más nuevo de ese jugador que contiene la cadena y todavía no tiene imagen.
-	public GenturyChatMensaje UltimoDe( string steamId, string contiene )
+	// Los números de moderación llegan por separado. Emparejar en orden incluso si se repite la URL.
+	public GenturyChatMensaje SinNumero( string steamId, string url, float desde )
 	{
-		if ( string.IsNullOrEmpty( steamId ) || string.IsNullOrEmpty( contiene ) ) return null;
-		for ( int i = lista.Count - 1; i >= 0; i-- )
+		foreach ( GenturyChatMensaje m in lista )
 		{
-			GenturyChatMensaje m = lista[i];
-			if ( m.SteamId == steamId && m.Imagen.Length == 0 && m.Texto.Contains( contiene ) ) return m;
-		}
-		return null;
-	}
-
-	// El mensaje más nuevo de ese jugador que espera la respuesta por esa dirección.
-	public GenturyChatMensaje EsperandoDe( string steamId, string url )
-	{
-		if ( string.IsNullOrEmpty( steamId ) || string.IsNullOrEmpty( url ) ) return null;
-		for ( int i = lista.Count - 1; i >= 0; i-- )
-		{
-			if ( lista[i].SteamId == steamId && lista[i].Espera == url ) return lista[i];
+			if ( m.Llegada >= desde && m.SteamId == steamId && m.ImagenNumero == 0 && m.Imagen == url ) return m;
 		}
 		return null;
 	}

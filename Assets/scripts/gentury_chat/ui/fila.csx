@@ -1,6 +1,6 @@
 // gentury-chat: una fila del historial. Jugador: avatar, nombre y texto. Aviso: ícono y letra más apagada.
 // Servidor: etiqueta. El texto va como un párrafo (etiquetas en línea), con los enlaces en otro color;
-// los enlaces no se abren nunca. Con la ventana abierta, clic izquierdo copia el texto (en una selección,
+// el clic sobre un enlace pide abrirlo. El resto copia el texto (en una selección,
 // marca o desmarca; con Mayúsculas, marca un tramo) y clic derecho abre el menú.
 public sealed class GenturyChatFila : Sandbox.UI.Panel
 {
@@ -13,6 +13,7 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 	public GenturyChatImagen Imagen { get; private set; }
 
 	private Sandbox.UI.Panel cuerpo;
+	private bool autorConPrefijo;
 	// La dirección que el texto pintado deja afuera; nula sin pintar.
 	private string escondido;
 	private GenturyChatSistema sistema;
@@ -29,14 +30,14 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 		Mensaje = m;
 		this.sistema = sistema;
 		this.ventana = ventana;
-		Llegada = RealTime.Now;
+		Llegada = m.Llegada;
 		DeleteChildren( true );
 		Imagen = null;
 		string idioma = sistema != null ? sistema.Idioma() : "en";
 		SetClass( "genturychat-aviso", m.Tipo == 1 );
 		SetClass( "genturychat-servidor", m.Tipo == 2 );
 
-		// Sin la foto (el jugador la apagó en «Para vos») el nombre queda al principio de la fila.
+		// Sin la foto (el jugador la apagó en «Diseño») el nombre queda al principio de la fila.
 		if ( m.Tipo == 0 )
 		{
 			if ( sistema == null || sistema.Preferencias.Avatares )
@@ -58,9 +59,26 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 
 		// El contenido es una columna: el párrafo del mensaje y, debajo, lo que se le agregue (una imagen).
 		Contenido = AddChild<Sandbox.UI.Panel>( "genturychat-contenido" );
+		autorConPrefijo = PonerAutorConPrefijo( m );
 		cuerpo = Contenido.AddChild<Sandbox.UI.Panel>( "genturychat-cuerpo" );
 		escondido = null;
 		PonerImagen();
+	}
+
+	// Mantener la etiqueta y el nombre juntos. Una imagen que termina de cargar no reinicia los efectos.
+	private bool PonerAutorConPrefijo( GenturyChatMensaje m )
+	{
+		if ( string.IsNullOrEmpty( m.Prefijo ) ) return false;
+		var autor = Contenido.AddChild<Sandbox.UI.Panel>( "genturychat-autor" );
+		if ( sistema != null && sistema.Preferencias.Horas && m.Hora.Length > 0 )
+			Tramo( autor, "genturychat-hora", m.Hora );
+		if ( !GenturyChatPuentes.DibujarPrefijo( autor, m ) )
+		{
+			autor.Delete( true );
+			return false;
+		}
+		Tramo( autor, "genturychat-nombre", m.Nombre );
+		return true;
 	}
 
 	// El párrafo del mensaje, sin el enlace de la imagen mientras se carga o está a la vista. Solo se rearma si
@@ -69,13 +87,13 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 	{
 		if ( Mensaje == null || cuerpo == null ) return;
 		GenturyChatMensaje m = Mensaje;
-		string sinEste = sistema != null ? GenturyChatReglas.EnlaceEscondido( m, sistema.Preferencias.Imagenes, sistema.Ajustes.ImagenesSolas ) : "";
+		string sinEste = sistema != null ? GenturyChatReglas.EnlaceEscondido( m, sistema.Preferencias.Imagenes, m.Automatica( sistema.Preferencias ) ) : "";
 		if ( sinEste == escondido ) return;
 		escondido = sinEste;
 		cuerpo.DeleteChildren( true );
 		bool horas = sistema != null && sistema.Preferencias.Horas;
-		if ( horas && m.Hora.Length > 0 ) Tramo( cuerpo, "genturychat-in genturychat-hora", m.Hora + " " );
-		if ( m.Tipo == 0 )
+		if ( !autorConPrefijo && horas && m.Hora.Length > 0 ) Tramo( cuerpo, "genturychat-in genturychat-hora", m.Hora + " " );
+		if ( !autorConPrefijo && m.Tipo == 0 )
 		{
 			Tramo( cuerpo, "genturychat-in genturychat-nombre", m.Nombre );
 			Tramo( cuerpo, "genturychat-in", " " );
@@ -99,7 +117,7 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 	{
 		if ( Imagen != null && Imagen.IsValid() ) BorrarImagen();
 		Imagen = null;
-		if ( Mensaje == null || Contenido == null || Mensaje.ImagenNumero < 1 || string.IsNullOrEmpty( Mensaje.Imagen ) ) return;
+		if ( Mensaje == null || Contenido == null || string.IsNullOrEmpty( Mensaje.Imagen ) ) return;
 		if ( Mensaje.ImagenOculta && Mensaje.ImagenEstado != 4 ) return;
 		if ( sistema == null || ( !sistema.Preferencias.Imagenes && Mensaje.ImagenEstado != 4 ) )
 		{
@@ -116,6 +134,11 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 		{
 			if ( Imagen != null && Imagen.IsValid() ) BorrarImagen();
 			Imagen = null;
+			if ( Mensaje.ImagenEstado != 4 )
+			{
+				Mensaje.ImagenEstado = 3;
+				Mensaje.ImagenMotivo = "otro";
+			}
 			Log.Warning( "gentury-chat: la imagen de un mensaje: " + e.Message );
 		}
 	}
@@ -136,7 +159,14 @@ public sealed class GenturyChatFila : Sandbox.UI.Panel
 	{
 		try
 		{
-			if ( ventana != null && ventana.Abierta ) ventana.ClicEnFila( Mensaje, e.HasShift );
+			if ( ventana == null || !ventana.Abierta || GenturyChatVentana.Retirado( this ) ) return;
+			string url = "";
+			Sandbox.UI.Label etiqueta = e.Target as Sandbox.UI.Label;
+			if ( etiqueta != null && etiqueta.Parent == cuerpo && etiqueta.HasClass( "genturychat-enlace" ) )
+				url = etiqueta.Text;
+			else if ( Imagen != null && Mensaje.ImagenEstado == 2 && e.Target != null && e.Target.HasClass( "genturychat-imagen-foto" ) )
+				url = Mensaje.Imagen;
+			ventana.ClicEnFila( Mensaje, e.HasShift, url );
 		}
 		catch ( Exception error )
 		{

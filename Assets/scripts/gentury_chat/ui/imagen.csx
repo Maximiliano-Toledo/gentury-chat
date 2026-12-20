@@ -2,14 +2,12 @@
 // 2 a la vista, 3 no se pudo mostrar, 4 la quitó un admin. Con «mostrar las imágenes solas» (de fábrica) se pide
 // apenas la fila está a la vista y hay turno; sin eso, el 0 es un recuadro con «Ver».
 // El marco de la foto mide lo mismo desde que se espera hasta que se ve: la lista no salta cuando termina de cargar.
-// Antes de pedir y al terminar de cargar se vuelve a validar contra los ajustes de ahora: si el admin sacó el
-// sitio o apagó las imágenes, se suelta y no se carga.
+// Solo se carga automáticamente desde sitios conocidos, según la preferencia local.
 // «Soltar» la textura es dejar de usarla: no se llama a Dispose, porque el motor la guarda en una caché por
 // dirección y la misma textura la puede estar usando otra fila (o la misma, al volver a tocar «Ver»).
 public sealed class GenturyChatImagen : Sandbox.UI.Panel
 {
-	// Tope de espera de una carga. El tiempo agotado no cancela la descarga del motor (no hay cómo): solo deja de
-	// esperarla, suelta la textura y no la muestra.
+	// Se cancelan las lecturas propias. La descarga interna de Texture.Load solo se puede dejar de esperar.
 	public const float SegundosDeCarga = 15f;
 	// Lo más alto que se ve una foto, diga lo que diga imagen_alto. Con la ventana achicada
 	// es menos: ver GenturyChatVentana.TopeDeImagen.
@@ -22,10 +20,14 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 	public Texture Textura { get; private set; }
 	// Cuándo empezó la carga: el tope de 15 segundos se cuenta desde acá.
 	public float CargaDesde { get; private set; }
+	private string directa;
+	private bool reintentada;
+	private System.Threading.CancellationTokenSource cancelacion;
+	private System.Threading.Tasks.Task<byte[]> descarga;
+	private System.IO.Stream entrada;
 
 	private GenturyChatSistema sistema;
 	private GenturyChatVentana ventana;
-	private GenturyChatAjustes ajustesVistos;
 	private GenturyChatFila fila;
 	// El marco de la foto: existe desde que se espera la imagen.
 	private Sandbox.UI.Panel marco;
@@ -50,7 +52,7 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 	// Sin pedir todavía pero se va a pedir sola: ya ocupa su lugar.
 	private bool EnEspera()
 	{
-		return Mensaje.ImagenEstado == 0 && sistema != null && ( Mensaje.ImagenPedida || sistema.Ajustes.ImagenesSolas );
+		return Mensaje.ImagenEstado == 0 && sistema != null && ( Mensaje.ImagenPedida || Mensaje.Automatica( sistema.Preferencias ) );
 	}
 
 	public void Mostrar( GenturyChatMensaje m, GenturyChatSistema sistema, GenturyChatVentana ventana, GenturyChatFila fila )
@@ -61,13 +63,10 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		this.fila = fila;
 		Soltar();
 		if ( m == null || sistema == null ) return;
-		ajustesVistos = sistema.Ajustes;
-		// Una imagen que se estaba cargando o mirando (la ventana se rehízo) vuelve a pedir su turno. Si estaba
-		// cargada, el motor la devuelve de su caché sin volver a bajarla.
+		// Al rehacer la ventana, se respeta si se pidió a mano o dependía de la carga automática.
 		if ( m.ImagenEstado == 1 || m.ImagenEstado == 2 )
 		{
 			m.ImagenEstado = 0;
-			m.ImagenPedida = true;
 		}
 		if ( Revisar() ) Avanzar( false );
 		Pintar();
@@ -83,12 +82,9 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		return Mensaje != null ? GenturyChatImagenes.Sitio( Mensaje.Imagen ) : "";
 	}
 
-	// Con los ajustes de ahora: imágenes prendidas en el servidor, https, sitio de la lista y extensión permitida.
 	private bool Permitida()
 	{
-		if ( sistema == null || Mensaje == null || sistema.Ajustes == null ) return false;
-		GenturyChatAjustes a = sistema.Ajustes;
-		return a.Imagenes && GenturyChatImagenes.Motivo( Mensaje.Imagen, a.Sitios ) == "";
+		return sistema != null && sistema.Preferencias.Imagenes && Mensaje != null && !Mensaje.ImagenOculta && GenturyChatImagenes.Admite( Mensaje.Imagen );
 	}
 
 	// Falso si la imagen ya no está permitida: entonces la suelta y la deja en 3, sin pintar.
@@ -98,18 +94,13 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		if ( Permitida() ) return true;
 		Soltar();
 		Mensaje.ImagenEstado = 3;
-		Mensaje.ImagenMotivo = MotivoNoPermitida();
+		Mensaje.ImagenMotivo = "otro";
 		return false;
-	}
-
-	// «apagadas» si el servidor apagó todas las imágenes; «permitida» si dejó de permitir ese sitio o esa dirección.
-	private string MotivoNoPermitida()
-	{
-		return sistema != null && sistema.Ajustes != null && !sistema.Ajustes.Imagenes ? "apagadas" : "permitida";
 	}
 
 	private void Soltar()
 	{
+		CerrarDescarga();
 		Textura = null;
 		if ( foto != null && foto.IsValid() ) foto.Style.BackgroundImage = null;
 	}
@@ -129,10 +120,54 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		Mensaje.ImagenEstado = 1;
 		Mensaje.ImagenMotivo = "";
 		CargaDesde = RealTime.Now;
-		if ( GenturyChatReglas.EsServidorDedicado( Networking.IsDedicatedServer, Networking.IsHost ) ) return;
+		if ( !Permitida() || GenturyChatReglas.EsServidorDedicado( Networking.IsDedicatedServer, Networking.IsHost ) )
+		{
+			Fallar( "otro" );
+			return;
+		}
+		reintentada = false;
+		directa = Mensaje.Imagen;
+		if ( GenturyChatImagenes.EsPaginaKlipy( directa ) )
+		{
+			string archivo = "gentury_chat/klipy.txt";
+			string catalogo = FileSystem.Mounted.FileExists( archivo ) ? FileSystem.Mounted.ReadAllText( archivo ) : "";
+			directa = GenturyChatImagenes.BuscarKlipy( Mensaje.Imagen, catalogo );
+			if ( directa.Length > 0 ) PedirTextura();
+			else if ( HayHttp() ) Descargar( Mensaje.Imagen, true );
+			else Fallar( "klipy" );
+			return;
+		}
+		if ( GenturyChatImagenes.EsPaginaTenor( directa ) )
+		{
+			if ( HayHttp() )
+			{
+				directa = "";
+				Descargar( Mensaje.Imagen, true );
+			}
+			else PedirPorId();
+			return;
+		}
+		PedirTextura();
+	}
+
+	// Algunos entornos de scripts exponen Texture.Load pero no la clase Http.
+	private static bool HayHttp()
+	{
+		return Game.TypeLibrary.GetType( "Sandbox.Http" ) != null;
+	}
+
+	private void PedirPorId()
+	{
+		directa = GenturyChatImagenes.MedioDePaginaTenor( Mensaje.Imagen );
+		if ( directa.Length == 0 ) Fallar( "error" );
+		else PedirTextura();
+	}
+
+	private void PedirTextura()
+	{
 		try
 		{
-			Textura = Texture.Load( Mensaje.Imagen );
+			Textura = Texture.Load( directa );
 		}
 		catch ( Exception e )
 		{
@@ -147,10 +182,109 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		Sondear();
 	}
 
-	// Mira cómo va la textura. El motor la devuelve enseguida como provisoria (1 x 1, sin cargar) y la completa después.
+	// Breen no admite await dentro de try. Tick recoge el resultado y también libera el stream
+	// cuando vence el plazo, se oculta la imagen o se retira la fila.
+	private void Descargar( string url, bool pagina )
+	{
+		int restantes = (int)( ( SegundosDeCarga - ( RealTime.Now - CargaDesde ) ) * 1000f );
+		if ( restantes <= 0 )
+		{
+			Fallar( "tiempo" );
+			return;
+		}
+		cancelacion = new System.Threading.CancellationTokenSource( restantes );
+		descarga = LeerWeb( url, pagina, cancelacion.Token );
+	}
+
+	private async System.Threading.Tasks.Task<byte[]> LeerWeb( string url, bool pagina, System.Threading.CancellationToken token )
+	{
+		Dictionary<string, string> cabeceras = new Dictionary<string, string>();
+		cabeceras["Accept"] = pagina ? "text/html" : "image/gif, image/webp, image/png, image/jpeg";
+		System.Threading.Tasks.Task<System.IO.Stream> peticion = Sandbox.Http.RequestStreamAsync( url, "GET", null, cabeceras, token );
+		System.IO.Stream flujo = await peticion;
+		if ( token.IsCancellationRequested )
+		{
+			flujo.Dispose();
+			return null;
+		}
+		entrada = flujo;
+		int limite = pagina ? GenturyChatImagenes.MaxBytesPagina : GenturyChatImagenes.MaxBytesReintento;
+		System.Threading.Tasks.Task<byte[]> lectura = GenturyChatImagenes.Leer( flujo, limite, token );
+		return await lectura;
+	}
+
+	private void CerrarDescarga()
+	{
+		if ( cancelacion == null ) return;
+		cancelacion.Cancel();
+		cancelacion.Dispose();
+		cancelacion = null;
+		if ( entrada != null ) entrada.Dispose();
+		entrada = null;
+		descarga = null;
+	}
+
+	private void Recibir()
+	{
+		if ( !descarga.IsCompleted ) return;
+		if ( descarga.IsCanceled )
+		{
+			Fallar( "tiempo" );
+			return;
+		}
+		byte[] datos = descarga.Exception == null ? descarga.Result : null;
+		CerrarDescarga();
+		if ( directa.Length == 0 )
+		{
+			bool klipy = GenturyChatImagenes.EsPaginaKlipy( Mensaje.Imagen );
+			string html = datos == null ? "" : Encoding.UTF8.GetString( datos );
+			directa = klipy ? GenturyChatImagenes.GifKlipy( html ) : GenturyChatImagenes.GifTenor( html );
+			if ( directa.Length > 0 ) PedirTextura();
+			else if ( klipy ) Fallar( "klipy" );
+			else PedirPorId();
+			return;
+		}
+		if ( datos == null || datos.Length == 0 )
+		{
+			Fallar( "error" );
+			return;
+		}
+		string extension = GenturyChatImagenes.Formato( datos );
+		if ( extension.Length == 0 )
+		{
+			Fallar( "error" );
+			return;
+		}
+		// El decodificador nativo conserva los cuadros de GIF y WebP. El nombre es local y fijo,
+		// en un sistema de archivos nuevo para no reutilizar la textura web provisoria en caché.
+		BaseFileSystem memoria = FileSystem.CreateMemoryFileSystem();
+		string nombre = "imagen" + extension;
+		memoria.WriteAllBytes( nombre, datos );
+		Textura = Texture.LoadFromFileSystem( nombre, memoria );
+		if ( Textura == null ) Fallar( "error" );
+	}
+
+	// Un solo plazo para la página, la textura y el eventual segundo intento.
 	private void Sondear()
 	{
 		if ( Mensaje == null || Mensaje.ImagenEstado != 1 ) return;
+		if ( RealTime.Now - CargaDesde > SegundosDeCarga )
+		{
+			Fallar( "tiempo" );
+			return;
+		}
+		if ( Mensaje.ImagenOculta || ( !Mensaje.ImagenPedida && !Mensaje.Automatica( sistema.Preferencias ) ) )
+		{
+			Soltar();
+			Mensaje.ImagenEstado = 0;
+			Pintar();
+			return;
+		}
+		if ( descarga != null )
+		{
+			Recibir();
+			return;
+		}
 		if ( Textura != null )
 		{
 			if ( !Textura.IsValid() || Textura.IsError )
@@ -164,7 +298,6 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 				return;
 			}
 		}
-		if ( RealTime.Now - CargaDesde > SegundosDeCarga ) Fallar( "tiempo" );
 	}
 
 	// Terminó la carga: se muestra solo si sigue permitida y pasa MotivoCarga (sin error, no vacía, dentro del tope).
@@ -173,10 +306,26 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		if ( roto || Mensaje == null || sistema == null || Mensaje.ImagenEstado != 1 ) return;
 		if ( !Permitida() )
 		{
-			Fallar( MotivoNoPermitida() );
+			Fallar( "otro" );
 			return;
 		}
-		string motivo = GenturyChatImagenes.MotivoCarga( error, ancho, alto, sistema.Ajustes.ImagenMaxLado );
+		string motivo = GenturyChatImagenes.MotivoCarga( error, ancho, alto, GenturyChatImagenes.MaxLado );
+		if ( motivo == "error" && !reintentada && GenturyChatImagenes.AdmiteReintento( directa )
+			&& ( Mensaje.ImagenPedida || Mensaje.Automatica( sistema.Preferencias ) ) )
+		{
+			reintentada = true;
+			Textura = null;
+			if ( HayHttp() ) Descargar( directa, false );
+			else
+			{
+				// Una segunda clave estable evita reutilizar el marcador 1 × 1 en caché.
+				int ancla = directa.IndexOf( '#' );
+				if ( ancla >= 0 ) directa = directa.Substring( 0, ancla );
+				directa += directa.IndexOf( '?' ) < 0 ? "?gentury_retry=1" : "&gentury_retry=1";
+				PedirTextura();
+			}
+			return;
+		}
 		if ( motivo.Length > 0 )
 		{
 			Fallar( motivo );
@@ -272,7 +421,7 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 			else if ( estado == 3 )
 			{
 				Sandbox.UI.Panel textos = Renglon( "broken_image" ).GetChild( 1 );
-				Texto( textos, "genturychat-imagen-texto", TextoDeFallo( idioma, Mensaje.ImagenMotivo, sistema != null ? sistema.Ajustes.ImagenMaxLado : 2048 ) );
+				Texto( textos, "genturychat-imagen-texto", TextoDeFallo( idioma, Mensaje.ImagenMotivo, GenturyChatImagenes.MaxLado ) );
 			}
 			else
 			{
@@ -351,7 +500,7 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 	private void Ajustar()
 	{
 		if ( marco == null ) return;
-		float tope = sistema != null ? (float)sistema.Ajustes.ImagenAlto : 220f;
+		float tope = sistema != null ? (float)sistema.Preferencias.ImagenAlto : 220f;
 		float lugar = ventana != null ? ventana.TopeDeImagen() : TopeDeLaVentana;
 		if ( tope > lugar ) tope = lugar;
 		float disponible = ventana != null ? ventana.AnchoDeImagen() : 512f;
@@ -401,17 +550,6 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 				if ( pintado != Mensaje.ImagenEstado && RealTime.Now >= reintentoRoto ) PintarSinFallar();
 				return;
 			}
-			// Los ajustes se cambian siempre por uno nuevo: si cambió, se vuelve a validar.
-			if ( sistema.Ajustes != ajustesVistos )
-			{
-				ajustesVistos = sistema.Ajustes;
-				if ( !Revisar() )
-				{
-					Pintar();
-					return;
-				}
-				Pintar();
-			}
 			Avanzar( false );
 			int estado = Mensaje.ImagenEstado;
 			if ( estado != pintado )
@@ -431,6 +569,7 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 	// Una falla en el cuadro: suelta la textura y queda en un estado final («algo falló», o quitada si ya lo estaba).
 	private void Romper( Exception e )
 	{
+		CerrarDescarga();
 		roto = true;
 		Log.Warning( "gentury-chat: la imagen de un mensaje: " + e.Message );
 		Textura = null;
@@ -469,6 +608,7 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 	// Al borrarse, los hijos (la foto) ya se borraron: solo se suelta la textura.
 	public override void OnDeleted()
 	{
+		CerrarDescarga();
 		Textura = null;
 		marco = null;
 		foto = null;
@@ -484,28 +624,11 @@ public sealed class GenturyChatImagen : Sandbox.UI.Panel
 		switch ( motivo )
 		{
 			case "error": que = GenturyChatTextos.T( idioma, "carga_error" ); break;
-			case "vacia": que = GenturyChatTextos.T( idioma, "carga_vacia" ); break;
+			case "klipy": que = GenturyChatTextos.T( idioma, "carga_klipy" ); break;
 			case "grande": que = GenturyChatTextos.T1( idioma, "carga_grande", "" + maxLado ); break;
 			case "tiempo": que = GenturyChatTextos.T1( idioma, "carga_tiempo", "" + (int)SegundosDeCarga ); break;
-			case "permitida": que = GenturyChatTextos.T( idioma, "carga_permitida" ); break;
-			case "apagadas": que = GenturyChatTextos.T( idioma, "carga_apagadas" ); break;
 			default: que = GenturyChatTextos.T( idioma, "carga_otro" ); break;
 		}
 		return GenturyChatTextos.T1( idioma, "imagen_no_se_pudo", que );
-	}
-
-	// Lo que se le avisa a quien mandó una imagen que el servidor no concedió.
-	public static string TextoDeRechazo( string idioma, string motivo, string sitios, int espera )
-	{
-		switch ( motivo )
-		{
-			case "permiso": return GenturyChatTextos.T( idioma, "rechazo_permiso" );
-			case "sitio": return GenturyChatTextos.T1( idioma, "rechazo_sitio", string.Join( ", ", GenturyChatImagenes.Sitios( sitios ) ) );
-			case "extension": return GenturyChatTextos.T( idioma, "rechazo_extension" );
-			case "esquema": return GenturyChatTextos.T( idioma, "rechazo_esquema" );
-			case "forma": return GenturyChatTextos.T( idioma, "rechazo_forma" );
-			case "espera": return GenturyChatTextos.T1( idioma, "rechazo_espera", "" + espera );
-			default: return GenturyChatTextos.T( idioma, "rechazo_otro" );
-		}
 	}
 }

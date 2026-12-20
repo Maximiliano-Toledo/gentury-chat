@@ -5,8 +5,6 @@
 // abre los ajustes. Se mueve arrastrando la cabecera y se agranda desde la esquina que da al centro de la pantalla.
 public sealed class GenturyChatVentana : Sandbox.UI.Panel
 {
-	// Con la ventana cerrada, cada fila se va a los 8 segundos, como en el chat original.
-	public const float SegundosALaVista = 8f;
 	private const float SegundosDeCartel = 1.6f;
 	private const float SegundosDeCartelLargo = 7f;
 	// Sin el puente del juego, lo copiado espera este tiempo a que el jugador apriete Ctrl+C.
@@ -23,8 +21,6 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 	public GenturyChatMenu Menu { get; private set; }
 	// El panel de ajustes existe solo mientras está abierto: cerrado se borra. Nulo sin abrir.
 	public GenturyChatAjustesPanel AjustesPanel { get; private set; }
-	// Lo escrito en «Servidor» sin guardar, mientras el panel está cerrado. Dura lo que dura la sesión.
-	public GenturyChatAjustesBorrador BorradorDeAjustes;
 
 	// Costuras del laboratorio: el addon nunca las prende ni las lee; las pruebas las tocan por reflexión.
 	// labCopiado es lo último que se mandó a copiar, haya llegado al portapapeles o quedado esperando Ctrl+C;
@@ -176,7 +172,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 		Ubicar( true );
 		for ( int i = 0; i < 3; i++ ) SetClass( "genturychat-letra" + i, i == letra );
 		PonerTema();
-		SetClass( "genturychat-sin-reemplazo", Sistema != null && !Sistema.Ajustes.Reemplazar );
+		SetClass( "genturychat-sin-reemplazo", Sistema != null && !Sistema.Preferencias.Reemplazar );
 		string idioma = Idioma();
 		titulo.Text = GenturyChatTextos.T( idioma, "titulo" );
 		nuevosTexto.Text = GenturyChatTextos.T( idioma, "nuevos" );
@@ -199,7 +195,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 
 	public void PonerTema()
 	{
-		GenturyChatTema tema = Sistema != null ? Sistema.Preferencias.TemaEn( Sistema.Ajustes ) : new GenturyChatTema();
+		GenturyChatTema tema = Sistema != null ? Sistema.Preferencias.Tema.Copia() : new GenturyChatTema();
 		tema.Acotar();
 		hojaTema.Poner( this, tema );
 		SetClass( "genturychat-compacta", tema.Densidad == 1 );
@@ -339,7 +335,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 
 	public void OcultarImagen( GenturyChatMensaje m )
 	{
-		if ( m == null || m.ImagenNumero < 1 || m.ImagenEstado > 2 ) return;
+		if ( m == null || string.IsNullOrEmpty( m.Imagen ) || m.ImagenEstado > 2 ) return;
 		m.ImagenOculta = true;
 		m.ImagenPedida = false;
 		m.ImagenEstado = 0;
@@ -348,7 +344,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 
 	public void MostrarImagen( GenturyChatMensaje m )
 	{
-		if ( m == null || m.ImagenNumero < 1 || !m.ImagenOculta ) return;
+		if ( m == null || string.IsNullOrEmpty( m.Imagen ) || !m.ImagenOculta ) return;
 		m.ImagenOculta = false;
 		m.ImagenPedida = Sistema != null;
 		ActualizarImagen( m );
@@ -407,7 +403,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 			for ( int i = 0; i < Sistema.Historial.Cantidad; i++ )
 			{
 				GenturyChatFila fila = Sumar( Sistema.Historial.En( i ) );
-				if ( !Abierta ) fila.Envejecer();
+				if ( Sistema.Preferencias.Segundos > 0 && RealTime.Now - fila.Llegada > Sistema.Preferencias.Segundos ) fila.Envejecer();
 			}
 			PintarSeleccion();
 			lista.TryScrollToBottom();
@@ -424,7 +420,7 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 		fila.Mostrar( m, Sistema, this );
 		if ( marcados.Contains( m.Numero ) ) fila.Marcar( true );
 		filas.Add( fila );
-		int tope = Sistema != null ? Sistema.Ajustes.Historial : 200;
+		int tope = Sistema != null ? Sistema.Preferencias.Historial : 200;
 		while ( filas.Count > tope && filas.Count > 1 )
 		{
 			GenturyChatFila sobra = filas[0];
@@ -780,13 +776,14 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 		}
 	}
 
-	// Un clic en una fila: copia su texto o, si se está seleccionando, marca (con Mayúsculas, un tramo).
-	public void ClicEnFila( GenturyChatMensaje m, bool mayusculas )
+	// La selección tiene prioridad incluso al hacer clic en un enlace o en su foto.
+	public void ClicEnFila( GenturyChatMensaje m, bool mayusculas, string url )
 	{
 		if ( !Viva || !Abierta || m == null ) return;
 		if ( marcados.Count == 0 )
 		{
-			Copiar( m.Texto );
+			if ( GenturyChatEnlaces.Abrible( url ) ) Game.Overlay.OpenUrl( url );
+			else Copiar( m.Texto );
 			return;
 		}
 		if ( mayusculas ) ExtenderSeleccion( m.Numero );
@@ -1110,11 +1107,12 @@ public sealed class GenturyChatVentana : Sandbox.UI.Panel
 		{
 			float ahora = RealTime.Now;
 			Ubicar( false );
+			int segundos = Sistema != null ? Sistema.Preferencias.Segundos : 8;
 			for ( int i = filas.Count - 1; i >= 0; i-- )
 			{
 				GenturyChatFila fila = filas[i];
 				if ( fila.Vieja ) break;
-				if ( ahora - fila.Llegada > SegundosALaVista ) fila.Envejecer();
+				if ( segundos > 0 && ahora - fila.Llegada > segundos ) fila.Envejecer();
 			}
 			if ( cartelHasta > 0f && ahora > cartelHasta )
 			{

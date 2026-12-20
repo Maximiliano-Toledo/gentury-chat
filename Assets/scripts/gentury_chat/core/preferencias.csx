@@ -16,16 +16,19 @@ public sealed class GenturyChatPreferencias
 	public int Ancho = -1;
 	public int Alto = -1;
 	public bool Imagenes = true;
+	public bool ImagenesSolas = true;
+	public int ImagenAlto = 220;
+	public int Segundos = 8;
+	public int Historial = 200;
+	public bool Reemplazar = true;
 	// «auto», «es» o «en».
 	public string Idioma = "auto";
 	// Emojis usados hace poco, separados por espacios.
 	public string Recientes = "";
-	// La tecla que abre este chat cuando el servidor no reemplaza al original. Una de `Teclas`.
+	// La tecla que abre este chat cuando el jugador no reemplaza al original. Una de `Teclas`.
 	public string Tecla = "j";
 	// Mostrar la foto de cada jugador junto a su nombre.
 	public bool Avatares = true;
-	// Falso mientras el jugador no tocó el tema: ve el de fábrica del servidor. Verdadero, ve `Tema`.
-	public bool TemaPropio;
 	public GenturyChatTema Tema = new GenturyChatTema();
 
 	// Teclas que ni el juego base ni los addons más usados tienen tomadas, con el nombre que les da el motor.
@@ -43,25 +46,8 @@ public sealed class GenturyChatPreferencias
 		return Teclas[0];
 	}
 
-	// El tema que se ve: el propio o, si no eligió nada, el de fábrica del servidor.
-	public GenturyChatTema TemaEn( GenturyChatAjustes ajustes )
-	{
-		if ( TemaPropio ) return Tema.Copia();
-		return GenturyChatTema.Armado( ajustes != null ? ajustes.Tema : "" );
-	}
-
-	// El jugador toca el tema: desde ahora es propio, y parte del que estaba viendo.
-	public void TomarTema( GenturyChatAjustes ajustes )
-	{
-		if ( TemaPropio ) return;
-		Tema = TemaEn( ajustes );
-		TemaPropio = true;
-	}
-
-	// «Volver a lo de fábrica»: la apariencia vuelve a la de fábrica (el tema, al del servidor).
 	public void AparienciaDeFabrica()
 	{
-		TemaPropio = false;
 		Tema = new GenturyChatTema();
 		Avatares = true;
 		Letra = 1;
@@ -107,12 +93,19 @@ public sealed class GenturyChatPreferencias
 		if ( pares.TryGetValue( "recientes", out valor ) ) p.Recientes = LimpiarRecientes( valor );
 		if ( pares.TryGetValue( "tecla", out valor ) ) p.Tecla = TeclaValida( valor );
 		p.Avatares = GenturyChatAjustes.Si( pares, "avatares", true );
-		p.TemaPropio = GenturyChatAjustes.Si( pares, "tema_propio", false );
+		p.ImagenesSolas = GenturyChatAjustes.Si( pares, "imagenes_solas", true );
+		p.Reemplazar = GenturyChatAjustes.Si( pares, "reemplazar", true );
+		p.ImagenAlto = GenturyChatAjustes.Entero( pares, "imagen_alto", 220, 80, 240 );
+		p.Segundos = GenturyChatAjustes.Entero( pares, "segundos", 8, 0, 60 );
+		p.Historial = GenturyChatAjustes.Entero( pares, "historial", 200, 50, 500 );
+		p.Tema.Radio = GenturyChatAjustes.Entero( pares, "tema_radio", 10, 0, 20 );
 		p.Tema.Base = GenturyChatAjustes.Entero( pares, "tema_base", 0, 0, 1 );
 		p.Tema.Fondo = GenturyChatAjustes.Entero( pares, "tema_fondo", 95, GenturyChatTema.FondoMinimo, GenturyChatTema.FondoMaximo );
 		p.Tema.Acento = GenturyChatAjustes.Entero( pares, "tema_acento", 0, 0, GenturyChatTema.Acentos.Length - 1 );
 		p.Tema.Densidad = GenturyChatAjustes.Entero( pares, "tema_densidad", 0, 0, 1 );
 		p.Tema.Fuente = GenturyChatAjustes.Entero( pares, "tema_fuente", 0, 0, GenturyChatTema.Fuentes.Length - 1 );
+		int filas = ( GenturyChatTema.FondoValido( p.Tema.Fondo ) * GenturyChatTema.FactorFilas + 50 ) / 100;
+		p.Tema.OpacidadFilas = GenturyChatAjustes.Entero( pares, "tema_filas", filas, 0, 100 );
 		p.Tema.Acotar();
 		return p;
 	}
@@ -132,7 +125,13 @@ public sealed class GenturyChatPreferencias
 		sb.Append( "recientes=" ).Append( Recientes ).Append( '\n' );
 		sb.Append( "tecla=" ).Append( Tecla ).Append( '\n' );
 		sb.Append( "avatares=" ).Append( Avatares ? "1" : "0" ).Append( '\n' );
-		sb.Append( "tema_propio=" ).Append( TemaPropio ? "1" : "0" ).Append( '\n' );
+		sb.Append( "imagenes_solas=" ).Append( ImagenesSolas ? "1" : "0" ).Append( '\n' );
+		sb.Append( "reemplazar=" ).Append( Reemplazar ? "1" : "0" ).Append( '\n' );
+		sb.Append( "imagen_alto=" ).Append( ImagenAlto ).Append( '\n' );
+		sb.Append( "segundos=" ).Append( Segundos ).Append( '\n' );
+		sb.Append( "historial=" ).Append( Historial ).Append( '\n' );
+		sb.Append( "tema_radio=" ).Append( Tema.Radio ).Append( '\n' );
+		sb.Append( "tema_filas=" ).Append( Tema.OpacidadFilas ).Append( '\n' );
 		sb.Append( "tema_base=" ).Append( Tema.Base ).Append( '\n' );
 		sb.Append( "tema_fondo=" ).Append( Tema.Fondo ).Append( '\n' );
 		sb.Append( "tema_acento=" ).Append( Tema.Acento ).Append( '\n' );

@@ -73,7 +73,7 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 		else ventana.Caja.Focus();
 	}
 
-	// Las opciones, en este orden. «Quitar la imagen» solo para un admin, con una imagen concedida que no esté ya
+	// Las opciones, en este orden. «Quitar la imagen» solo para un admin, con una imagen pública que no esté ya
 	// quitada, esté o no a la vista: para quitar una imagen dudosa no hace falta abrirla.
 	private void Armar( string idioma, GenturyChatMensaje m, bool esAdmin )
 	{
@@ -98,8 +98,8 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 	private bool OfreceOcultar( GenturyChatMensaje m )
 	{
 		GenturyChatSistema sistema = ventana.Sistema;
-		if ( sistema == null || !sistema.Preferencias.Imagenes || m.ImagenNumero < 1 || m.ImagenEstado > 2 ) return false;
-		return m.ImagenOculta || m.ImagenEstado > 0 || m.ImagenPedida || sistema.Ajustes.ImagenesSolas;
+		if ( sistema == null || !sistema.Preferencias.Imagenes || string.IsNullOrEmpty( m.Imagen ) || m.ImagenEstado > 2 ) return false;
+		return m.ImagenOculta || m.ImagenEstado > 0 || m.ImagenPedida || m.Automatica( sistema.Preferencias );
 	}
 
 	private void Opcion( string accion, string icono, string texto, bool separador, bool peligro )
@@ -188,7 +188,7 @@ public sealed class GenturyChatMenu : Sandbox.UI.Panel
 			case "hora": ventana.Copiar( GenturyChatHistorial.Linea( m, true ) ); break;
 			case "nombre": ventana.Copiar( m.Nombre ); break;
 			case "steamid": ventana.Copiar( m.SteamId ); break;
-			case "enlace": ventana.Copiar( GenturyChatEnlaces.Primero( m.Texto ) ); break;
+			case "enlace": ventana.Copiar( m.Imagen.Length > 0 ? m.Imagen : GenturyChatEnlaces.Primero( m.Texto ) ); break;
 			case "ocultar": ventana.OcultarImagen( m ); break;
 			case "mostrar": ventana.MostrarImagen( m ); break;
 			case "seleccionar": ventana.EmpezarSeleccion( m.Numero ); break;

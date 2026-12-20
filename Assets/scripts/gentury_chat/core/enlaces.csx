@@ -1,4 +1,4 @@
-// gentury-chat: partir un mensaje en texto y enlaces. Los enlaces se muestran y se copian; nada los abre.
+// gentury-chat: separar los enlaces del texto sin alterar el mensaje que se copia.
 public sealed class GenturyChatTramo
 {
 	public bool EsEnlace;
@@ -14,7 +14,22 @@ public sealed class GenturyChatTramo
 public static class GenturyChatEnlaces
 {
 	// Signos que suelen quedar pegados al final de un enlace y no son parte de él.
-	private const string Finales = ".,;:!?)]}\"'";
+	private const string Finales = ".,;:!?]}\"'";
+
+	public static bool Abrible( string url )
+	{
+		if ( string.IsNullOrEmpty( url ) || Esquema( url, 0 ) == 0 ) return false;
+		// El entorno .csx expone Uri.TryCreate y Host, pero no UserInfo, HostNameType
+		// ni IsWellFormedOriginalString. Validar la autoridad tal como se escribió.
+		System.Text.RegularExpressions.Match inicio = System.Text.RegularExpressions.Regex.Match(
+			url, "(?i)^https?://([a-z0-9.-]+)(:[0-9]{1,5})?([/?#]|$)" );
+		if ( !inicio.Success ) return false;
+		string sitio = inicio.Groups[1].Value.ToLowerInvariant();
+		if ( !GenturyChatImagenes.NombreDeSitio( sitio ) ) return false;
+		if ( System.Text.RegularExpressions.Regex.IsMatch( url, "[\\s\\p{Cc}\\p{Cf}\\\\<>\"{}|^\\x60]|%(?![a-fA-F0-9]{2})" ) ) return false;
+		Uri destino;
+		return Uri.TryCreate( url, UriKind.Absolute, out destino ) && destino.Host == sitio;
+	}
 
 	// Largo de «http://» o «https://» si el mensaje lo tiene en esa posición; si no, 0.
 	private static int Esquema( string mensaje, int i )
@@ -41,15 +56,24 @@ public static class GenturyChatEnlaces
 				continue;
 			}
 			int fin = i + largo;
-			while ( fin < mensaje.Length && !char.IsWhiteSpace( mensaje[fin] ) ) fin++;
-			while ( fin > i + largo && Finales.IndexOf( mensaje[fin - 1] ) >= 0 ) fin--;
-			if ( fin == i + largo )
+			int parentesis = 0;
+			while ( fin < mensaje.Length && !char.IsWhiteSpace( mensaje[fin] ) )
 			{
-				i += largo;
+				char c = mensaje[fin];
+				if ( c == '<' || c == '>' || c == '"' || ( c == ')' && parentesis == 0 ) ) break;
+				if ( c == '(' ) parentesis++;
+				if ( c == ')' ) parentesis--;
+				fin++;
+			}
+			while ( fin > i + largo && Finales.IndexOf( mensaje[fin - 1] ) >= 0 ) fin--;
+			string url = mensaje.Substring( i, fin - i );
+			if ( !Abrible( url ) )
+			{
+				i = fin;
 				continue;
 			}
 			if ( i > desde ) salida.Add( new GenturyChatTramo( false, mensaje.Substring( desde, i - desde ) ) );
-			salida.Add( new GenturyChatTramo( true, mensaje.Substring( i, fin - i ) ) );
+			salida.Add( new GenturyChatTramo( true, url ) );
 			desde = fin;
 			i = fin;
 		}
