@@ -162,7 +162,7 @@ public static class GenturyChatImages
 	}
 
 	// Modern Tenor links encode an eight-byte big-endian ID followed by the four-byte format code 2. Short legacy
-	// IDs need page metadata.
+	// IDs map to an unrelated media key, so TenorMedia falls back to the page's .gif redirect.
 	public static string MediaFromTenorPage( string url )
 	{
 		if ( !IsTenorPage( url ) ) return "";
@@ -179,6 +179,15 @@ public static class GenturyChatImages
 		data[11] = 2;
 		string key = Convert.ToBase64String( data ).Replace( '+', '-' ).Replace( '/', '_' );
 		return "https://media.tenor.com/" + key + "/tenor.gif";
+	}
+
+	// Scripts cannot read the page, so resolve legacy IDs through Tenor's own redirect: appending .gif to a GIF page
+	// answers with a 302 to the media file, which Texture.Load follows. Modern IDs skip the page request.
+	public static string TenorMedia( string url )
+	{
+		string media = MediaFromTenorPage( url );
+		if ( media.Length > 0 || !IsTenorPage( url ) ) return media;
+		return "https://tenor.com" + UrlPath( url ).TrimEnd( '/' ) + ".gif";
 	}
 
 	private static bool IsTenorHost( string hostName )

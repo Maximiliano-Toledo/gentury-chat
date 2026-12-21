@@ -156,7 +156,7 @@ public sealed class GenturyChatImage : Sandbox.UI.Panel
 
 	private void RequestById()
 	{
-		directUrl = GenturyChatImages.MediaFromTenorPage( Message.ImageUrl );
+		directUrl = GenturyChatImages.TenorMedia( Message.ImageUrl );
 		if ( directUrl.Length == 0 ) Fail( "error" );
 		else RequestTexture();
 	}

@@ -21,6 +21,9 @@ public static class GenturyChatEngineChecks
 			throw new Exception( "Tenor history entry" );
 		if ( GenturyChatImages.MediaFromTenorPage( page ) != "https://media.tenor.com/6Sc7LwIYrckAAAAC/tenor.gif" )
 			throw new Exception( "Tenor media ID" );
+		string legacy = "https://tenor.com/view/stickman-hat-dance-cool-gif-14264981";
+		if ( GenturyChatImages.TenorMedia( legacy + "/?ref=share" ) != legacy + ".gif" )
+			throw new Exception( "Tenor legacy redirect" );
 		if ( GenturyChatImages.TenorGif( "<meta property='og:image' content='" + gif + "'>" ) != gif )
 			throw new Exception( "Tenor metadata" );
 		if ( GenturyChatLinks.CanOpen( "https://user@example.org" ) || GenturyChatLinks.CanOpen( "https://example.org/%xx" ) )

@@ -86,6 +86,14 @@ Check(GenturyChatImages.MediaFromTenorPage("https://tenor.com/view/test-18446744
 Check(GenturyChatImages.MediaFromTenorPage("https://tenor.com/view/test-18446744073709551616") == "", "Overflow");
 Check(GenturyChatImages.MediaFromTenorPage("https://tenor.com/view/test-1234") == "", "Unknown legacy mapping");
 Check(GenturyChatImages.MediaFromTenorPage(gif) == "", "Never reinterpret direct media as page IDs");
+const string legacyTenor = "https://tenor.com/view/stickman-hat-dance-cool-gif-14264981";
+Check(GenturyChatImages.TenorMedia(tenor) == cdn, "Modern Tenor IDs skip the page");
+Check(GenturyChatImages.TenorMedia(legacyTenor) == legacyTenor + ".gif", "Legacy Tenor IDs use the .gif redirect");
+Check(GenturyChatImages.TenorMedia(legacyTenor + "/?ref=share#top") == legacyTenor + ".gif", "Redirect drops the query, fragment and slash");
+Check(GenturyChatImages.TenorMedia("https://tenor.com/view/let%27s-go-gif-1234") == "https://tenor.com/view/let%27s-go-gif-1234.gif", "Redirect keeps escaped slugs");
+Check(GenturyChatImages.IsDirectImage(legacyTenor + ".gif") && !GenturyChatImages.CanRetry(legacyTenor + ".gif"), "Redirect is a direct GIF request without retries");
+foreach (var notPage in new[] { gif, "https://tenor.com/search/abc-123", "http://tenor.com/view/abc-123", "https://other.org/view/abc-123" })
+    Check(GenturyChatImages.TenorMedia(notPage) == "", "No Tenor media for " + notPage);
 Check(GenturyChatImages.TenorGif($"<META content='{gif}?a=1&amp;b=2' property='og:image'>") == gif + "?a=1&b=2", "Attribute order and escaping");
 foreach (var unsafeUrl in new[] { "https://media1.tenor.com.other.org/id.gif", "https://media1.tenor.com@other.org/id.gif",
     "https://media1.tenor.com:443/id.gif", "http://media.tenor.com/id.gif", "https://tenor.com/view/test-234",

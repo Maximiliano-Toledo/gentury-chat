@@ -12,7 +12,7 @@ Each message keeps the prefix it had when it arrived. Copying a name or message 
 
 With chat open, click an underlined HTTP or HTTPS link or its image to get the s&box confirmation prompt. Click elsewhere in the row to copy the message. Right-click opens the menu. When selecting several messages, clicks on links also select rows.
 
-Paste a direct HTTPS link to a PNG, JPG, JPEG, GIF or WebP file. Tenor `https://tenor.com/view/…-ID` links can also show a GIF. The chat uses the page's `og:image` when the script environment supports HTTP requests. It can also resolve modern Tenor IDs directly on `media.tenor.com`. Older IDs may require the page metadata. Only the first supported image per message gets a preview. Normal chat limits and moderation still apply.
+Paste a direct HTTPS link to a PNG, JPG, JPEG, GIF or WebP file. Tenor `https://tenor.com/view/…-ID` links can also show a GIF. Sandbox scripts can't make HTTP requests on current s&box builds, so the chat can't read the page itself. It resolves modern Tenor IDs directly on `media.tenor.com`. For older, shorter IDs it requests the page URL with `.gif` appended, which Tenor redirects to the GIF. If a future build exposes HTTP to scripts, the chat uses the page's `og:image` first. Only the first supported image per message gets a preview. Normal chat limits and moderation still apply.
 
 For **Klipy**, use a direct `.gif` URL from `static.klipy.com` or `static1.klipy.com`. The addon also recognizes individual `https://klipy.com/gifs/…` pages. It checks the bundled list in `Assets/gentury_chat/klipy.txt` first. Each line pairs one page URL with its verified direct GIF URL, separated by a space. On builds that expose HTTP to scripts, the addon can also check the page's public metadata. When neither source provides a GIF, the page stays clickable.
 
@@ -35,7 +35,7 @@ Open the gear icon in chat. Changes are saved locally in `gentury_chat/preferenc
 2. Open `Assets/scenes/testing_scene.scene` and start a game.
 3. Send a chat message, try the emoji picker, and use the gear icon to change your theme.
 4. Send two links in one message. Check both confirmation prompts, cancel each, then try copying, right-clicking and selecting a range.
-5. Send a [Tenor GIF page](https://tenor.com/view/cat-looking-eyes-emoji-let%27s-take-a-look-gif-16800462008013598153) and a [direct GIF](https://media1.tenor.com/m/6Sc7LwIYrckAAAAC/cat-looking.gif) separately. Check animation, manual loading, disabled previews and the original link on failure.
+5. Send a [Tenor GIF page](https://tenor.com/view/cat-looking-eyes-emoji-let%27s-take-a-look-gif-16800462008013598153), a [Tenor page with an older ID](https://tenor.com/view/stickman-hat-dance-cool-gif-14264981) and a [direct GIF](https://media1.tenor.com/m/6Sc7LwIYrckAAAAC/cat-looking.gif) separately. Check animation, manual loading, disabled previews and the original link on failure.
 6. With SUPERUSER enabled, send a message as a player with a public prefix. Change the prefix and send another message. Check that each row shows its own prefix once and that copying the name still gives the Steam display name.
 
 When upgrading, keep your local `preferencias.txt`. The addon ignores the old server settings in `ajustes.txt`.
